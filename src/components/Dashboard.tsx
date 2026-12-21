@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { TopBar } from "@/components/TopBar";
 import { LiveEventBar } from "@/components/LiveEventBar";
+import { TelemetryAlertBar } from "@/components/TelemetryAlertBar";
 import { BottomBar } from "@/components/BottomBar";
 import { useTelemetryStream } from "@/hooks/useTelemetryStream";
 import { useSimTelemetry } from "@/hooks/useSimTelemetry";
@@ -202,6 +203,9 @@ export function Dashboard() {
 
       {/* Live event bar — only shown during active events */}
       <LiveEventBar event={stream.activeEvent ?? activeEvent} />
+
+      {/* NASA telemetry outage notice — automatic; LIVE mode only (SIM replays archived data) */}
+      {mode === "LIVE" && <TelemetryAlertBar status={liveStream.telemetryStatus} />}
 
       {/* Timeline row */}
       {panelVisibility.timeline && (

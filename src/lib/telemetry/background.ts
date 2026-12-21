@@ -29,9 +29,17 @@ import {
   activateScheduledEvents,
   getCurrentActiveEvent,
   getDockingOverrides,
+  getSiteSetting,
+  setSiteSetting,
+  deleteSiteSetting,
 } from "@/lib/db";
 import type { DockedSpacecraft } from "@/lib/types";
-import { connectLightstreamer, deriveTelemetry, getLatestChannels } from "@/lib/telemetry/lightstreamer-client";
+import {
+  connectLightstreamer,
+  deriveTelemetry,
+  getLatestChannels,
+  getLastItemUpdateAt,
+} from "@/lib/telemetry/lightstreamer-client";
 import {
   TLE_POLL_INTERVAL_MS,
   SGP4_TICK_INTERVAL_MS,
@@ -41,6 +49,7 @@ import {
   VISITOR_COUNT_INTERVAL_MS,
   CREW_POLL_INTERVAL_MS,
 } from "@/lib/constants";
+import { decideTelemetryStatus } from "@/lib/telemetry/telemetry-status";
 
 const TELEMETRY_ARCHIVE_INTERVAL_MS = 10_000; // Archive Lightstreamer data every 10s
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000; // Run prune daily
@@ -81,6 +90,10 @@ interface BackgroundState {
   pollersStarted: boolean;
   /** Last raw docking feed (before overrides), for re-applying overrides. */
   dockingFeed: DockingFeed | null;
+  /** Operator note shown with the telemetry alert bar while telemetry is stale. */
+  telemetryNote: string | null;
+  /** When the pollers started; the stale check gives NASA a grace period after boot. */
+  pollersStartedAt: number;
 }
 const globalBg = globalThis as typeof globalThis & {
   __issTrackerBackground?: BackgroundState;
@@ -90,12 +103,68 @@ const state: BackgroundState = (globalBg.__issTrackerBackground ??= {
   sseManager: new SseManager(),
   pollersStarted: false,
   dockingFeed: null,
+  telemetryNote: null,
+  pollersStartedAt: Date.now(),
 });
 // A state object created by an older build (dev hot reload) lacks newer fields.
 state.dockingFeed ??= null;
+state.telemetryNote ??= null;
+state.pollersStartedAt ??= Date.now();
 
 export const cache = state.cache;
 export const sseManager = state.sseManager;
+
+// ─── Telemetry feed status ──────────────────────────────────────────────────
+
+const TELEMETRY_NOTE_SETTING = "telemetry_notice";
+
+/** Is NASA telemetry currently missing? Uses receive time, not connection state. */
+function telemetryDecision(now: number) {
+  return decideTelemetryStatus({
+    now,
+    lastUpdateAt: getLastItemUpdateAt(),
+    startedAt: state.pollersStartedAt,
+  });
+}
+
+/** Recompute cache.telemetryStatus; clears the operator note once data flows again. */
+function refreshTelemetryStatus(now: number): void {
+  const { stale, recovered } = telemetryDecision(now);
+  if (recovered && state.telemetryNote != null) {
+    // Recovered: drop the note so a stale "we're aware" message can't
+    // reappear, unreviewed, at the start of the next outage.
+    state.telemetryNote = null;
+    deleteSiteSetting(TELEMETRY_NOTE_SETTING).catch((err) =>
+      console.error("[telemetry] Clearing notice failed:", err.message ?? err)
+    );
+    console.log("[telemetry] Feed recovered; operator notice cleared");
+  }
+  cache.telemetryStatus = {
+    stale,
+    lastUpdateAt: getLastItemUpdateAt(),
+    note: stale ? state.telemetryNote : null,
+  };
+}
+
+export function getTelemetryStatus() {
+  refreshTelemetryStatus(Date.now());
+  return cache.telemetryStatus;
+}
+
+/**
+ * Set (string) or clear (null) the operator note. Persisted so it survives a
+ * restart during an outage. Returns false (and stores nothing) if telemetry
+ * is flowing, because the note only makes sense during an outage.
+ */
+export async function setTelemetryNote(note: string | null): Promise<boolean> {
+  if (note != null && !telemetryDecision(Date.now()).stale) return false;
+  if (note == null) await deleteSiteSetting(TELEMETRY_NOTE_SETTING);
+  else await setSiteSetting(TELEMETRY_NOTE_SETTING, note);
+  state.telemetryNote = note;
+  refreshTelemetryStatus(Date.now());
+  sseManager.broadcast("telemetry", cache.getTickPayload());
+  return true;
+}
 
 /** Raw docking feed as last fetched (no overrides applied), or null. */
 export function getDockingFeed(): DockingFeed | null {
@@ -137,10 +206,15 @@ export async function applyDockingOverrides(): Promise<void> {
 export function ensurePollers() {
   if (state.pollersStarted) return;
   state.pollersStarted = true;
+  state.pollersStartedAt = Date.now();
 
   // 1. Initialize DB schema
   initializeSchema()
-    .then(() => console.log("[stream] DB schema initialized successfully"))
+    .then(async () => {
+      console.log("[stream] DB schema initialized successfully");
+      // Restore an operator telemetry notice set before a restart.
+      state.telemetryNote = await getSiteSetting(TELEMETRY_NOTE_SETTING).catch(() => null);
+    })
     .catch((err) => {
       console.error("[stream] DB schema init failed:", err.message ?? err);
       console.error("[stream] MYSQL_URL:", process.env.MYSQL_URL ? "(set)" : "(not set, using default)");
@@ -433,6 +507,7 @@ export function ensurePollers() {
     if (Object.keys(channels).length > 0) {
       cache.telemetry = deriveTelemetry(channels);
     }
+    refreshTelemetryStatus(Date.now());
     sseManager.broadcast("telemetry", cache.getTickPayload());
   }, SSE_BROADCAST_INTERVAL_MS);
 

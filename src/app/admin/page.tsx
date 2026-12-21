@@ -30,6 +30,12 @@ interface DockingAdminData {
   ports: string[];
 }
 
+interface TelemetryStatusData {
+  stale: boolean;
+  lastUpdateAt: number | null;
+  note: string | null;
+}
+
 const EVENT_TYPES = ["EVA", "docking", "berthing", "undocking", "launch", "landing", "crew", "experiment", "maintenance", "other"];
 
 const emptyForm: EventForm = {
@@ -51,6 +57,8 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [pageViews, setPageViews] = useState<number | null>(null);
   const [docking, setDocking] = useState<DockingAdminData | null>(null);
+  const [telemetryStatus, setTelemetryStatus] = useState<TelemetryStatusData | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
   // Per-vehicle draft port/note in the docking override form
   const [dockDraft, setDockDraft] = useState<Record<string, { port: string; note: string }>>({});
 
@@ -75,6 +83,7 @@ export default function AdminPage() {
       // Load site stats and docking overrides alongside events
       loadStats();
       loadDocking();
+      loadTelemetryStatus();
     } catch (e) {
       showStatus(`Error: ${e instanceof Error ? e.message : "Unknown error"}`);
     } finally {
@@ -110,6 +119,37 @@ export default function AdminPage() {
       }
     } catch {
       // non-fatal
+    }
+  }
+
+  async function loadTelemetryStatus() {
+    try {
+      const res = await fetch("/api/admin/telemetry-notice", { headers });
+      if (!res.ok) return;
+      const data = (await res.json()) as TelemetryStatusData;
+      setTelemetryStatus(data);
+      setNoteDraft(data.note ?? "");
+    } catch {
+      // non-fatal
+    }
+  }
+
+  async function saveTelemetryNote(clear: boolean) {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/telemetry-notice", {
+        method: clear ? "DELETE" : "POST",
+        headers,
+        body: clear ? undefined : JSON.stringify({ note: noteDraft }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      showStatus(clear ? "Telemetry note cleared" : "Telemetry note published");
+      await loadTelemetryStatus();
+    } catch (e) {
+      showStatus(`Error: ${e instanceof Error ? e.message : "Unknown error"}`);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -339,6 +379,55 @@ export default function AdminPage() {
                 <span style={{ fontSize: 9, color: "#8892a4" }}>
                   Fabricates a completed reboost event (+2.4 km) to verify timeline and banner rendering.
                 </span>
+              </div>
+            </div>
+
+            {/* NASA telemetry status + operator note */}
+            <div style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "16px" }}>
+              <div style={{ fontSize: 10, color: "#00e5ff", letterSpacing: "0.1em", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+                NASA TELEMETRY
+                <button onClick={loadTelemetryStatus} disabled={loading} style={{ ...btnStyle("secondary"), fontSize: 9, padding: "1px 6px" }}>
+                  {t("pages.refresh")}
+                </button>
+              </div>
+              {telemetryStatus && (
+                <div style={{ fontSize: 11, marginBottom: 8, color: telemetryStatus.stale ? "#ffd600" : "#00ff88" }}>
+                  {telemetryStatus.stale ? "⚠ Not arriving: alert bar is showing" : "✓ Flowing: no alert bar"}
+                  <span style={{ color: "#8892a4", fontSize: 9 }}>
+                    {" "}· last update{" "}
+                    {telemetryStatus.lastUpdateAt != null
+                      ? new Date(telemetryStatus.lastUpdateAt).toUTCString()
+                      : "none since server start"}
+                  </span>
+                </div>
+              )}
+              <div style={{ fontSize: 9, color: "#8892a4", marginBottom: 10, lineHeight: 1.5 }}>
+                The alert bar shows automatically when NASA&apos;s feed goes quiet and hides when it resumes.
+                Add a note (e.g. &quot;We&apos;re aware of the issue&quot;) to append it to the bar. Notes can only be
+                set during an outage and clear themselves when telemetry recovers.
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="text"
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  maxLength={280}
+                  placeholder="Note shown on the alert bar (optional)"
+                  style={inputStyle}
+                  disabled={!telemetryStatus?.stale}
+                />
+                <button
+                  onClick={() => saveTelemetryNote(false)}
+                  disabled={loading || !telemetryStatus?.stale || !noteDraft.trim()}
+                  style={btnStyle("primary")}
+                >
+                  Publish
+                </button>
+                {telemetryStatus?.note && (
+                  <button onClick={() => saveTelemetryNote(true)} disabled={loading} style={btnStyle("danger")}>
+                    Clear
+                  </button>
+                )}
               </div>
             </div>
 

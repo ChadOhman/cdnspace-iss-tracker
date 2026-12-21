@@ -506,6 +506,21 @@ export interface DockedSpacecraft {
   };
 }
 
+// ─── Telemetry Feed Status ───────────────────────────────────────────────────
+
+/**
+ * Whether NASA's ISSLIVE telemetry is actually arriving. Drives the alert bar.
+ * Orbit/position never depend on it (computed locally from TLEs via SGP4).
+ */
+export interface TelemetryStatus {
+  /** True when no update has been received for TELEMETRY_STALE_MS (or none since boot). */
+  stale: boolean;
+  /** When we last received any update (ms), or null if none since server start. */
+  lastUpdateAt: number | null;
+  /** Optional admin note, only present while stale; cleared automatically on recovery. */
+  note: string | null;
+}
+
 // ─── Pass Predictions ────────────────────────────────────────────────────────
 
 export type PassQuality = "bright" | "good" | "fair" | "poor";

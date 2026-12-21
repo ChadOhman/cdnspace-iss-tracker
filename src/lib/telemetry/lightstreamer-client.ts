@@ -366,6 +366,8 @@ export type TelemetryUpdateCallback = (channels: Record<string, LightstreamerCha
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let lsClient: any = null;
 let latestChannels: Record<string, LightstreamerChannel> = {};
+/** Wall-clock time (ms) we last RECEIVED any item update from NASA, or null. */
+let lastItemUpdateAt: number | null = null;
 
 // ─── Connect / Disconnect ────────────────────────────────────────────────────
 
@@ -420,6 +422,7 @@ export async function connectLightstreamer(
         // onUpdate) was an O(N) allocation hotspot. Consumers derive from a
         // copy via getLatestChannels(), so the live reference is fine here.
         latestChannels[item] = { value, status, timestamp };
+        lastItemUpdateAt = Date.now();
 
         onUpdate(latestChannels);
 
@@ -503,6 +506,7 @@ async function connectLightstreamerFallback(
 
       // Mutate in place — see the primary handler above for rationale.
       latestChannels[item] = { value, status, timestamp };
+      lastItemUpdateAt = Date.now();
 
       onUpdate(latestChannels);
 
@@ -535,6 +539,16 @@ export function disconnectLightstreamer(): void {
     }
   } catch { /* best effort */ }
   latestChannels = {};
+}
+
+/**
+ * When we last received any telemetry update from NASA's ISSLIVE feed (our
+ * receive time, not NASA's sample timestamp), or null if none since boot.
+ * A connected, subscribed session can still deliver nothing at all, so this,
+ * not the connection status, is what says whether telemetry is flowing.
+ */
+export function getLastItemUpdateAt(): number | null {
+  return lastItemUpdateAt;
 }
 
 export function getLatestChannels(): Record<string, LightstreamerChannel> {
