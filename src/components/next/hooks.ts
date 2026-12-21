@@ -86,6 +86,29 @@ export function useNextPasses(): { status: PassStatus; passes: PassPrediction[];
   return { ...state, locate };
 }
 
+/**
+ * Sort the events feed into what is in progress and what is still to come.
+ * The feed's `active` list also carries events that are only scheduled, so the
+ * status of each event decides, not the list it arrived in.
+ */
+export function pickStationEvents(data: { active?: ISSEvent[]; upcoming?: ISSEvent[] }): {
+  active: ISSEvent | null;
+  upcoming: ISSEvent[];
+} {
+  const seen = new Set<string>();
+  const all = [...(data.active ?? []), ...(data.upcoming ?? [])].filter((e) => {
+    if (seen.has(e.id)) return false;
+    seen.add(e.id);
+    return true;
+  });
+  return {
+    active: all.find((e) => e.status === "active") ?? null,
+    upcoming: all
+      .filter((e) => e.status === "scheduled")
+      .sort((a, b) => a.scheduledStart - b.scheduledStart),
+  };
+}
+
 /** The event in progress (if any) and the next scheduled one, refreshed every 5 minutes. */
 export interface StationEvents {
   active: ISSEvent | null;
@@ -113,10 +136,7 @@ export function useStationEvents(): StationEvents {
         })
         .then((data: { active?: ISSEvent[]; upcoming?: ISSEvent[] }) => {
           if (cancelled) return;
-          const upcoming = (data.upcoming ?? [])
-            .filter((e) => e.status === "scheduled")
-            .sort((a, b) => a.scheduledStart - b.scheduledStart);
-          setState({ active: (data.active ?? [])[0] ?? null, upcoming, loaded: true, failed: false });
+          setState({ ...pickStationEvents(data), loaded: true, failed: false });
         })
         .catch(() => {
           if (!cancelled) setState((prev) => ({ ...prev, loaded: true, failed: true }));
