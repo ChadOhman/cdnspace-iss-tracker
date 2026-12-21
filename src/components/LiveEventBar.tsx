@@ -52,6 +52,8 @@ function LiveEventBarInner({ event }: LiveEventBarProps) {
         fontSize: 10,
         fontFamily: "inherit",
         animation: "pulse-event 3s ease-in-out infinite",
+        minWidth: 0,
+        overflow: "hidden",
       }}
     >
       {/* Pulsing dot */}
@@ -72,6 +74,7 @@ function LiveEventBarInner({ event }: LiveEventBarProps) {
         style={{
           color: "var(--color-text-primary)",
           fontWeight: 700,
+          minWidth: 0,
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
