@@ -3,10 +3,11 @@
 import { useEffect, useState, memo } from "react";
 import type { OrbitalState, CrewMember } from "@/lib/types";
 import { regionVisibility } from "@/lib/tdrs";
+import { formatOrbitNumber } from "@/lib/orbit-number";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import { useTime } from "@/context/TimeContext";
-import { FLAG_EMOJI } from "@/data/iss-modules";
+import Flag from "@/components/shared/Flag";
 import CrewModal from "@/components/modals/CrewModal";
 import type { CrewRoster } from "@/hooks/useTelemetryStream";
 
@@ -36,10 +37,6 @@ function TopBarInner({
   const crewMembers = crew?.crew ?? [];
   const expedition = crew?.expedition;
 
-  // Build the flag string from the current crew roster
-  const crewFlags = crewMembers
-    .map((m) => FLAG_EMOJI[m.nationality] ?? "🏳️")
-    .join("");
 
   useEffect(() => {
     function tick() {
@@ -157,7 +154,11 @@ function TopBarInner({
               "var(--color-text-muted)";
           }}
         >
-          <span style={{ fontSize: 11, letterSpacing: 1 }}>{crewFlags}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+            {crewMembers.map((m, i) => (
+              <Flag key={`${m.name}-${i}`} code={m.nationality} size={10} />
+            ))}
+          </span>
           <span style={{ fontSize: 9, letterSpacing: "0.05em" }}>
             {t("panels.crew")}
           </span>
@@ -198,7 +199,7 @@ function TopBarInner({
           <span>
             <span style={{ color: "var(--color-text-muted)" }}>{t("topbar.orbit")} </span>
             <span style={{ color: "var(--color-text-primary)" }}>
-              #{orbital.revolutionNumber}
+              #{formatOrbitNumber(orbital.revolutionNumber)}
             </span>
           </span>
         </div>

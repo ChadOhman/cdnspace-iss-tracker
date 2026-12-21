@@ -1,7 +1,7 @@
 "use client";
 
 import PanelFrame from "@/components/shared/PanelFrame";
-import { FLAG_EMOJI } from "@/data/iss-modules";
+import Flag from "@/components/shared/Flag";
 import type { DockedSpacecraft } from "@/lib/types";
 import { DOCKING_PORTS } from "@/lib/docking-ports";
 
@@ -66,7 +66,6 @@ export default function DockingPortsPanel({ docking }: DockingPortsPanelProps) {
         {docking.map((vehicle) => {
           const color = TYPE_COLOR[vehicle.type] ?? "var(--color-text-muted)";
           const bg = TYPE_BG[vehicle.type] ?? "rgba(255,255,255,0.05)";
-          const flag = FLAG_EMOJI[vehicle.flagCode] ?? "🏳️";
 
           return (
             <div
@@ -88,7 +87,7 @@ export default function DockingPortsPanel({ docking }: DockingPortsPanelProps) {
                   marginBottom: 4,
                 }}
               >
-                <span style={{ fontSize: 14 }}>{flag}</span>
+                <Flag code={vehicle.flagCode} size={13} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{

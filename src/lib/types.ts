@@ -27,7 +27,7 @@ export interface OrbitalState {
   apoapsis: number;
   /** Periapsis altitude in km */
   periapsis: number;
-  /** Revolution (orbit) number since launch */
+  /** Revolution (orbit) number since launch; 0 when it cannot be determined */
   revolutionNumber: number;
   /** Whether the ISS is currently illuminated by the Sun */
   isInSunlight: boolean;

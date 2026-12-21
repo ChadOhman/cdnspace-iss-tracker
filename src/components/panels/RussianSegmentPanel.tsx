@@ -3,6 +3,7 @@
 import PanelFrame from "@/components/shared/PanelFrame";
 import type { ISSTelemetry } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
+import Flag from "@/components/shared/Flag";
 
 interface RussianSegmentPanelProps {
   telemetry: ISSTelemetry | null;
@@ -242,7 +243,7 @@ export default function RussianSegmentPanel({ telemetry }: RussianSegmentPanelPr
   return (
     <PanelFrame
       title="RUSSIAN SEGMENT"
-      icon="🇷🇺"
+      icon={<Flag code="ru" size={10} />}
       accentColor="var(--color-accent-red)"
     >
       {!telemetry ? (

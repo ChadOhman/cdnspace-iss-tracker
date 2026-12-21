@@ -4,60 +4,73 @@ import { useEffect, useRef } from "react";
 import { useTelemetryStream } from "@/hooks/useTelemetryStream";
 import type { OrbitalState } from "@/lib/types";
 
-// ── Leaflet types ────────────────────────────────────────────────────────────
-declare const L: typeof import("leaflet");
+// Leaflet touches `window` at import time, so it is loaded inside the effect
+// (same pattern as GroundTrackPanel) and only its types are imported here.
+import type * as Leaflet from "leaflet";
 
 const ISS_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#00e5ff" stroke-width="2"><circle cx="12" cy="12" r="3"/><line x1="3" y1="12" x2="9" y2="12"/><line x1="15" y1="12" x2="21" y2="12"/><line x1="12" y1="3" x2="12" y2="9"/><line x1="12" y1="15" x2="12" y2="21"/></svg>`;
 
 export default function EmbedPage() {
   const stream = useTelemetryStream(true);
   const mapRef = useRef<HTMLDivElement>(null);
-  const leafletMap = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.Marker | null>(null);
-  const trailRef = useRef<L.Polyline | null>(null);
+  const leafletMap = useRef<Leaflet.Map | null>(null);
+  const markerRef = useRef<Leaflet.Marker | null>(null);
+  const trailRef = useRef<Leaflet.Polyline | null>(null);
   const trailPoints = useRef<[number, number][]>([]);
   const prevOrbital = useRef<OrbitalState | null>(null);
 
   // Initialize map
   useEffect(() => {
     if (!mapRef.current || leafletMap.current) return;
-    if (typeof L === "undefined") return;
 
-    const map = L.map(mapRef.current, {
-      center: [0, 0],
-      zoom: 2,
-      zoomControl: false,
-      attributionControl: false,
-      minZoom: 1,
-      maxZoom: 6,
-      worldCopyJump: true,
+    let cancelled = false;
+
+    // The page used to rely on a global `L` that nothing ever loaded, so the
+    // widget rendered without a map.
+    import("leaflet").then((L) => {
+      if (cancelled || !mapRef.current || leafletMap.current) return;
+
+      const map = L.map(mapRef.current, {
+        center: [0, 0],
+        zoom: 2,
+        zoomControl: false,
+        attributionControl: false,
+        minZoom: 1,
+        maxZoom: 6,
+        worldCopyJump: true,
+      });
+
+      // Esri dark-gray canvas: keyless (CARTO's basemap tiles started returning
+      // "API KEY REQUIRED" watermarks in Dec 2026). Native tiles stop at z16.
+      L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        { maxZoom: 16 }
+      ).addTo(map);
+
+      const icon = L.divIcon({
+        html: ISS_ICON_SVG,
+        className: "",
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+
+      markerRef.current = L.marker([0, 0], { icon }).addTo(map);
+
+      trailRef.current = L.polyline([], {
+        color: "#00e5ff",
+        weight: 1.5,
+        opacity: 0.5,
+      }).addTo(map);
+
+      leafletMap.current = map;
     });
-
-    L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",
-      { subdomains: "abcd", maxZoom: 19 }
-    ).addTo(map);
-
-    const icon = L.divIcon({
-      html: ISS_ICON_SVG,
-      className: "",
-      iconSize: [24, 24],
-      iconAnchor: [12, 12],
-    });
-
-    markerRef.current = L.marker([0, 0], { icon }).addTo(map);
-
-    trailRef.current = L.polyline([], {
-      color: "#00e5ff",
-      weight: 1.5,
-      opacity: 0.5,
-    }).addTo(map);
-
-    leafletMap.current = map;
 
     return () => {
-      map.remove();
+      cancelled = true;
+      leafletMap.current?.remove();
       leafletMap.current = null;
+      markerRef.current = null;
+      trailRef.current = null;
     };
   }, []);
 
@@ -107,6 +120,7 @@ export default function EmbedPage() {
             position: "absolute",
             bottom: 8,
             left: 8,
+            zIndex: 1000, // above Leaflet's panes (which go up to 700)
             display: "flex",
             gap: 8,
             padding: "6px 10px",
@@ -146,6 +160,7 @@ export default function EmbedPage() {
           position: "absolute",
           top: 8,
           right: 8,
+          zIndex: 1000,
           padding: "4px 8px",
           background: "rgba(10,14,20,0.85)",
           borderRadius: 4,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTelemetryStream } from "@/hooks/useTelemetryStream";
 import { useBuildCheck } from "@/hooks/useBuildCheck";
 import { useLocale } from "@/context/LocaleContext";
+import { formatOrbitNumber } from "@/lib/orbit-number";
 import Sparkline from "@/components/shared/Sparkline";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -291,7 +292,7 @@ function LiveTelemetryBanner() {
         <TelemetryCell label="Speed" value={orbital ? `${orbital.speedKmH.toLocaleString(undefined, { maximumFractionDigits: 0 })} km/h` : "—"} />
         <TelemetryCell label="Latitude" value={orbital ? `${orbital.lat.toFixed(4)}°` : "—"} />
         <TelemetryCell label="Longitude" value={orbital ? `${orbital.lon.toFixed(4)}°` : "—"} />
-        <TelemetryCell label="Orbit #" value={orbital ? orbital.revolutionNumber.toLocaleString() : "—"} highlight />
+        <TelemetryCell label="Orbit #" value={orbital ? formatOrbitNumber(orbital.revolutionNumber) : "—"} highlight />
 
         {/* Power */}
         <TelemetryCell label="Power Generation" value={telemetry ? `${telemetry.powerKw.toFixed(1)} kW` : "—"} highlight />

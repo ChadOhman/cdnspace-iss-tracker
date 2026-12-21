@@ -20,6 +20,7 @@ import {
 
 import { EARTH_RADIUS_KM } from "@/lib/constants";
 import type { OrbitalState } from "@/lib/types";
+import { tleEpochToMs } from "./tle-poller";
 import type { TleData } from "./tle-poller";
 
 // Re-export so consumers can import from a single place if needed.
@@ -82,16 +83,16 @@ export function propagateFromTle(tle: TleData, date: Date): OrbitalState | null 
   const eccentricity = parseFloat("0." + tle.line2.substring(26, 33).trim());
   const meanMotionRevPerDay = parseFloat(tle.line2.substring(52, 63).trim());
 
-  // Revolution number — use NORAD's own revolution-at-epoch counter from
-  // TLE line 2 (columns 64–68, 0-indexed substring 63–68) as the base, then
-  // add whole revolutions elapsed since the TLE epoch. This tracks the true
-  // orbit count. (Extrapolating from the 1998 launch date over-counted by
-  // ~3x because mean motion has changed with reboosts/decay over the years.)
+  // Revolution number — NORAD's revolution-at-epoch counter from TLE line 2
+  // (columns 64–68) plus whole revolutions elapsed since the TLE epoch.
   const revAtEpoch = parseInt(tle.line2.substring(63, 68).trim(), 10) || 0;
   const epochMs = tleEpochToMs(tle.line1);
   const elapsedRevs =
     Math.max(0, (date.getTime() - epochMs) / 86_400_000) * meanMotionRevPerDay;
-  const revolutionNumber = revAtEpoch + Math.floor(elapsedRevs);
+  const revolutionNumber = unwrapRevolutionNumber(
+    revAtEpoch + Math.floor(elapsedRevs),
+    date.getTime()
+  );
 
   // ── Period & semi-major axis ──────────────────────────────────────────────
   const periodSeconds = 86400 / meanMotionRevPerDay;
@@ -218,16 +219,31 @@ function dateToJulian(date: Date): number {
   return date.getTime() / 86400000 + 2440587.5;
 }
 
+/** Zarya launch — revolution 0 of the station's orbit count. */
+const ISS_LAUNCH_MS = Date.UTC(1998, 10, 20, 6, 40);
+/** Lifetime-average mean motion (rev/day); only used to place the counter. */
+const ISS_AVG_REVS_PER_DAY = 15.6;
+/** The TLE revolution field is five digits, so it rolls over every 100,000. */
+const REV_FIELD_MODULUS = 100_000;
+/** A real counter lands within a few hundred of the estimate once unwrapped. */
+const REV_PLAUSIBLE_WINDOW = 5_000;
+
 /**
- * Parse a TLE epoch (line 1, columns 19–32: "YYDDD.DDDDDDDD") to a UTC
- * millisecond timestamp. Two-digit years 57–99 map to 1957–1999 and 00–56 to
- * 2000–2056 (the conventional TLE pivot). Used to count revolutions elapsed
- * since the element set's epoch.
+ * Turn the TLE's five-digit revolution counter into the true orbit count.
+ *
+ * The field rolled over at 100,000 in 2016 (and will again around 2034), so
+ * the raw value reads ~60,000 when the station has really flown ~160,000
+ * orbits. We add back whole multiples of 100,000 using a rough estimate from
+ * the launch date — the estimate only picks the multiple; the precise count
+ * still comes from the catalogue.
+ *
+ * Returns 0 ("unknown") when the counter cannot be NORAD's — e.g. planned-
+ * trajectory element sets number their own segments from 1 — so the UI shows
+ * a dash instead of a made-up orbit number.
  */
-function tleEpochToMs(line1: string): number {
-  const field = line1.substring(18, 32).trim();
-  const yy = parseInt(field.substring(0, 2), 10);
-  const year = yy < 57 ? 2000 + yy : 1900 + yy;
-  const dayOfYear = parseFloat(field.substring(2)); // 1-based day with fraction
-  return Date.UTC(year, 0, 1) + (dayOfYear - 1) * 86_400_000;
+export function unwrapRevolutionNumber(rawRev: number, atMs: number): number {
+  const estimate = ((atMs - ISS_LAUNCH_MS) / 86_400_000) * ISS_AVG_REVS_PER_DAY;
+  const wraps = Math.round((estimate - rawRev) / REV_FIELD_MODULUS);
+  const unwrapped = rawRev + Math.max(0, wraps) * REV_FIELD_MODULUS;
+  return Math.abs(unwrapped - estimate) <= REV_PLAUSIBLE_WINDOW ? unwrapped : 0;
 }
