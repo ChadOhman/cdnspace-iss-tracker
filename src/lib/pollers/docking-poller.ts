@@ -27,7 +27,13 @@ interface CorquaidDockingResponse {
   spacecraft: CorquaidSpacecraft[];
 }
 
-export async function pollDocking(): Promise<DockedSpacecraft[] | null> {
+export interface DockingFeed {
+  vehicles: DockedSpacecraft[];
+  /** Feed's Last-Modified time (ms), i.e. when it was last edited; null if absent. */
+  feedUpdatedAt: number | null;
+}
+
+export async function pollDocking(): Promise<DockingFeed | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
@@ -52,6 +58,12 @@ export async function pollDocking(): Promise<DockedSpacecraft[] | null> {
       return null;
     }
 
+    // GitHub Pages sets Last-Modified to the publish time of the file, which
+    // tracks the maintainer's last edit to the feed.
+    const lastModified = res.headers.get("last-modified");
+    const parsed = lastModified ? Date.parse(lastModified) : NaN;
+    const feedUpdatedAt = Number.isFinite(parsed) ? parsed : null;
+
     const vehicles: DockedSpacecraft[] = data.spacecraft.map((s) => ({
       name: s.name,
       port: s.docking_port,
@@ -62,12 +74,13 @@ export async function pollDocking(): Promise<DockedSpacecraft[] | null> {
       image: s.image ?? undefined,
       patch: s.mission_patch ?? undefined,
       flagCode: s.flag_code,
+      feedUpdatedAt,
     }));
 
     console.log(
       `[docking] Fetched ${vehicles.length} docked spacecraft`
     );
-    return vehicles;
+    return { vehicles, feedUpdatedAt };
   } catch (err) {
     if ((err as Error).name === "AbortError") {
       console.error("[docking] Fetch timed out");

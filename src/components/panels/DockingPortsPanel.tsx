@@ -3,6 +3,9 @@
 import PanelFrame from "@/components/shared/PanelFrame";
 import { FLAG_EMOJI } from "@/data/iss-modules";
 import type { DockedSpacecraft } from "@/lib/types";
+import { DOCKING_PORTS } from "@/lib/docking-ports";
+
+const FEED_URL = "https://github.com/corquaid/international-space-station-APIs";
 
 interface DockingPortsPanelProps {
   docking: DockedSpacecraft[] | null;
@@ -17,17 +20,6 @@ const TYPE_BG: Record<string, string> = {
   Crew: "rgba(0,229,255,0.1)",
   Cargo: "rgba(255,140,0,0.1)",
 };
-
-// All ISS docking ports — port names must match what the Corquaid API returns
-const ALL_PORTS = [
-  { name: "Harmony forward", segment: "US" },
-  { name: "Harmony zenith", segment: "US" },
-  { name: "Harmony nadir", segment: "US" },
-  { name: "Zvezda aft", segment: "RU" },
-  { name: "Rassvet nadir", segment: "RU" },
-  { name: "Poisk zenith", segment: "RU" },
-  { name: "Prichal nadir", segment: "RU" },
-];
 
 function daysSince(timestampMs: number): string {
   const days = Math.floor((Date.now() - timestampMs) / (1000 * 60 * 60 * 24));
@@ -55,8 +47,12 @@ export default function DockingPortsPanel({ docking }: DockingPortsPanelProps) {
     );
   }
 
+  // All vehicles carry the same feed timestamp; take the first known one.
+  const feedUpdatedAt = docking.find((v) => v.feedUpdatedAt != null)?.feedUpdatedAt ?? null;
+  const hasOverride = docking.some((v) => v.portOverride);
+
   const occupiedPorts = new Set(docking.map((v) => v.port.toLowerCase()));
-  const emptyPorts = ALL_PORTS.filter(
+  const emptyPorts = DOCKING_PORTS.filter(
     (p) => !occupiedPorts.has(p.name.toLowerCase())
   );
 
@@ -135,9 +131,19 @@ export default function DockingPortsPanel({ docking }: DockingPortsPanelProps) {
                   color: "var(--color-text-muted)",
                 }}
               >
-                <span>
+                <span
+                  title={
+                    vehicle.portOverride
+                      ? `Manually corrected${vehicle.portOverride.note ? ` (${vehicle.portOverride.note})` : ""}. ` +
+                        `The source feed still lists ${vehicle.portOverride.feedPort}.`
+                      : undefined
+                  }
+                >
                   <span style={{ color: "var(--color-text-secondary)" }}>Port: </span>
                   {vehicle.port}
+                  {vehicle.portOverride && (
+                    <span style={{ color: "var(--color-accent-orange)" }}> *</span>
+                  )}
                 </span>
                 <span>Docked {daysSince(vehicle.dockedAt)}</span>
               </div>
@@ -186,6 +192,34 @@ export default function DockingPortsPanel({ docking }: DockingPortsPanelProps) {
             ))}
           </div>
         )}
+
+        {/* Data source + freshness. The feed is maintained by hand, so say
+            how old it is rather than implying it is live. */}
+        <div
+          style={{
+            marginTop: 2,
+            fontSize: 9,
+            color: "var(--color-text-muted)",
+            fontStyle: "italic",
+          }}
+        >
+          Ports via{" "}
+          <a
+            href={FEED_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "inherit", textDecoration: "underline dotted" }}
+          >
+            community ISS API
+          </a>
+          {feedUpdatedAt != null && <> · updated {daysSince(feedUpdatedAt)}</>}
+          {hasOverride && (
+            <>
+              {" "}· <span style={{ color: "var(--color-accent-orange)" }}>*</span> manually
+              corrected
+            </>
+          )}
+        </div>
       </div>
     </PanelFrame>
   );
