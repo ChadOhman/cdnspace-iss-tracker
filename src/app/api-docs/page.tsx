@@ -130,7 +130,7 @@ export default function ApiDocsPage() {
   useBuildCheck([]);
   const { t } = useLocale();
   return (
-    <div style={{ width: "100vw", minHeight: "100vh", background: "#0a0e14", fontFamily: "monospace", color: "#e2e8f0" }}>
+    <div className="scrollable-page" style={{ width: "100vw", minHeight: "100vh", background: "#0a0e14", fontFamily: "monospace", color: "#e2e8f0" }}>
       {/* Header */}
       <div style={{
         height: 48,

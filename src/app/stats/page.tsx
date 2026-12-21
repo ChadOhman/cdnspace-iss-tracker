@@ -589,7 +589,7 @@ export default function StatsPage() {
   ];
 
   return (
-    <div style={{
+    <div className="scrollable-page" style={{
       width: "100vw",
       minHeight: "100vh",
       background: "var(--color-bg-primary)",

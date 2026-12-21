@@ -65,6 +65,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Document-style pages (admin, stats, API docs) scroll normally. The rule
+   above locks html/body so the full-screen dashboard/track/live views never
+   scroll the page; without this opt-out, any page taller than the window was
+   silently clipped on desktop (tablet/mobile media queries re-enable scroll,
+   which hid the bug there). Put `scrollable-page` on the page's root element. */
+html:has(.scrollable-page),
+html:has(.scrollable-page) body {
+  height: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
 /* ─────────────────────────────────────────
    Dashboard grid
    ───────────────────────────────────────── */
