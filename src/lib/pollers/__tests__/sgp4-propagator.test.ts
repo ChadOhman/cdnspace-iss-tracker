@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { propagateFromTle } from "../sgp4-propagator";
+import { propagateFromTle, unwrapRevolutionNumber } from "../sgp4-propagator";
 
 // Sample ISS TLE (epoch ~2024-04-09 12:00 UTC)
 const SAMPLE_TLE = {
@@ -122,5 +122,35 @@ describe("propagateFromTle", () => {
     // Should either return null or throw — we accept null
     const state = propagateFromTle(badTle, EPOCH_DATE);
     expect(state).toBeNull();
+  });
+});
+
+describe("revolution number", () => {
+  // Real catalogue set captured 2026-12-21 (revolution field 60068).
+  const NORAD_2026 = {
+    line1: "1 25544U 98067A   26354.80248596  .00003030  00000-0  61201-4 0  9992",
+    line2: "2 25544  51.6321  96.4588 0006895 150.0174 210.1211 15.49933219600680",
+  };
+  // Planned-trajectory segment served by a mirror the same day (field reads 1).
+  const SEGMENT_2027 = {
+    line1: "1 25544C 98067A   27002.25486111 -.00067307  00000+0 -11719-2 0   603",
+    line2: "2 25544  51.6333  34.7571 0006525 194.1908 217.0011 15.50111070    14",
+  };
+  const AT = new Date("2026-12-21T14:00:00.000Z");
+
+  it("adds back the 100,000 the five-digit TLE field rolled over", () => {
+    const state = propagateFromTle(NORAD_2026, AT)!;
+    // 60068 at epoch + ~12 revolutions since, plus the 2016 rollover.
+    expect(state.revolutionNumber).toBeGreaterThanOrEqual(160_075);
+    expect(state.revolutionNumber).toBeLessThanOrEqual(160_085);
+  });
+
+  it("reports 0 (unknown) when the counter is not NORAD's", () => {
+    expect(propagateFromTle(SEGMENT_2027, AT)!.revolutionNumber).toBe(0);
+  });
+
+  it("leaves a pre-rollover count alone", () => {
+    // 2010-06-01: about 65,700 orbits flown, counter not yet wrapped.
+    expect(unwrapRevolutionNumber(65_800, Date.UTC(2010, 5, 1))).toBe(65_800);
   });
 });

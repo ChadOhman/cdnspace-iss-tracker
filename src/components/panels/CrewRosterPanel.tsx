@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react";
 import PanelFrame from "@/components/shared/PanelFrame";
 import Modal from "@/components/shared/Modal";
-import { FLAG_EMOJI } from "@/data/iss-modules";
+import Flag from "@/components/shared/Flag";
 import type { CrewMember } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
 import type { CrewRoster } from "@/hooks/useTelemetryStream";
@@ -88,9 +88,7 @@ export default function CrewRosterPanel({ crew }: CrewRosterPanelProps) {
                   }}
                 />
               ) : (
-                <span style={{ fontSize: 14 }}>
-                  {FLAG_EMOJI[member.nationality] ?? "🏳️"}
-                </span>
+                <Flag code={member.nationality} size={13} />
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div
@@ -155,9 +153,7 @@ export default function CrewRosterPanel({ crew }: CrewRosterPanelProps) {
                   }}
                 />
               ) : (
-                <span style={{ fontSize: 32 }}>
-                  {FLAG_EMOJI[selected.nationality] ?? "🏳️"}
-                </span>
+                <Flag code={selected.nationality} size={28} />
               )}
               <div>
                 <div

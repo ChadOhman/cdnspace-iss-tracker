@@ -268,9 +268,11 @@ export default function GroundTrackPanel({ orbital }: GroundTrackPanelProps) {
         { maxZoom: 18, attribution: "Tiles © Esri" }
       ).addTo(map);
 
-      // Dark labels overlay (place names)
+      // Place names + borders overlay. Esri's reference layer is made to sit
+      // on their imagery and needs no API key (CARTO's label tiles started
+      // returning "API KEY REQUIRED" watermarks in Dec 2026).
       L.tileLayer(
-        "https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png",
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 18, opacity: 0.8 }
       ).addTo(map);
 

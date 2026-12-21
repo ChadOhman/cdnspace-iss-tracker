@@ -5,6 +5,7 @@ import Sparkline from "@/components/shared/Sparkline";
 import type { OrbitalState, ISSTelemetry } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
+import { formatOrbitNumber } from "@/lib/orbit-number";
 
 interface OrbitalParamsPanelProps {
   orbital: OrbitalState | null;
@@ -122,7 +123,7 @@ export default function OrbitalParamsPanel({ orbital, telemetry }: OrbitalParams
             />
             <ParamRow
               label={t("orbital.revolutions")}
-              value={`#${orbital.revolutionNumber}`}
+              value={`#${formatOrbitNumber(orbital.revolutionNumber)}`}
             />
             {/* Beta angle — full-width row with colour coding */}
             <div
@@ -240,6 +241,19 @@ export default function OrbitalParamsPanel({ orbital, telemetry }: OrbitalParams
                 </div>
               </>
             )}
+          </div>
+
+          {/* Why live altitude can sit outside the apoapsis–periapsis range */}
+          <div
+            style={{
+              marginTop: 6,
+              color: "var(--color-text-muted)",
+              fontSize: 9,
+              fontStyle: "italic",
+              lineHeight: 1.4,
+            }}
+          >
+            {t("orbital.apsisNote")}
           </div>
 
           {/* Sparklines */}

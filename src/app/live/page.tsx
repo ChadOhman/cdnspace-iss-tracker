@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTelemetryStream } from "@/hooks/useTelemetryStream";
 import { useBuildCheck } from "@/hooks/useBuildCheck";
 import { useLocale } from "@/context/LocaleContext";
+import { formatOrbitNumber } from "@/lib/orbit-number";
 import type { ISSEvent, OrbitalState, ISSTelemetry } from "@/lib/types";
 
 // ─── Helper: format seconds as HH:MM:SS ─────────────────────────────────────
@@ -498,7 +499,7 @@ function NoEventSection({
         <SectionHeader label={t("pages.orbitalSummary")} />
         <DataRow label={t("topbar.altitude")} value={orbital ? Math.round(orbital.altitude) : "—"} unit="km" highlight />
         <DataRow label={t("topbar.speed")} value={orbital ? Math.round(orbital.speedKmH).toLocaleString() : "—"} unit="km/h" />
-        <DataRow label={t("topbar.orbit")} value={orbital ? orbital.revolutionNumber.toLocaleString() : "—"} />
+        <DataRow label={t("topbar.orbit")} value={orbital ? formatOrbitNumber(orbital.revolutionNumber) : "—"} />
         <DataRow label={t("orbital.period")} value={orbital ? `${orbital.period.toFixed(1)} min` : "—"} />
       </Panel>
 

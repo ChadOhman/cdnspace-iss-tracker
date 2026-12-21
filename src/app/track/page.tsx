@@ -8,6 +8,7 @@ import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { PassPrediction } from "@/lib/types";
 import { TDRS_REGIONS } from "@/lib/tdrs";
+import { formatOrbitNumber } from "@/lib/orbit-number";
 import {
   connectTelescope,
   disconnectTelescope,
@@ -676,9 +677,11 @@ export default function TrackPage() {
         { maxZoom: 18, attribution: "Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community" }
       ).addTo(map);
 
-      // Dark labels overlay (place names)
+      // Place names + borders overlay. Esri's reference layer is made to sit
+      // on their imagery and needs no API key (CARTO's label tiles started
+      // returning "API KEY REQUIRED" watermarks in Dec 2026).
       L.tileLayer(
-        "https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png",
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 18, opacity: 0.8 }
       ).addTo(map);
 
@@ -815,7 +818,7 @@ export default function TrackPage() {
           <div><span style="color:#94adc4">SPD</span> ${Math.round(spd.value).toLocaleString()} ${spd.unit}</div>
           <div><span style="color:#94adc4">LAT</span> ${latStr}</div>
           <div><span style="color:#94adc4">LON</span> ${lonStr}</div>
-          <div><span style="color:#94adc4">ORB</span> ${orbital.revolutionNumber.toLocaleString()}</div>
+          <div><span style="color:#94adc4">ORB</span> ${formatOrbitNumber(orbital.revolutionNumber)}</div>
           <div><span style="color:#94adc4">SUN</span> ${orbital.isInSunlight ? "☀ Sunlight" : "🌑 Shadow"}</div>
         </div>
       `);
@@ -1015,7 +1018,7 @@ export default function TrackPage() {
                     <Row label="SPEED"     value={`${Math.round(spd.value).toLocaleString()} ${spd.unit}`} />
                     <Row label="HEADING"   value={formatAzimuth(orbital.velocity > 0 ? 90 : 270)} />
                     <Divider />
-                    <Row label="ORBIT #"   value={orbital.revolutionNumber.toLocaleString()} />
+                    <Row label="ORBIT #"   value={formatOrbitNumber(orbital.revolutionNumber)} />
                     <Row label="BETA ANGLE" value={`${orbital.betaAngle.toFixed(1)}°`} />
                     <Row label="INCLINATION" value={`${orbital.inclination.toFixed(2)}°`} />
                   </>

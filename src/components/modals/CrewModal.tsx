@@ -1,7 +1,7 @@
 "use client";
 
 import Modal from "@/components/shared/Modal";
-import { FLAG_EMOJI } from "@/data/iss-modules";
+import Flag from "@/components/shared/Flag";
 import { useLocale } from "@/context/LocaleContext";
 import type { CrewRoster } from "@/hooks/useTelemetryStream";
 
@@ -86,9 +86,7 @@ export default function CrewModal({ isOpen, onClose, crew }: CrewModalProps) {
                     }}
                   />
                 ) : (
-                  <span style={{ fontSize: 22 }}>
-                    {FLAG_EMOJI[member.nationality] ?? "🏳️"}
-                  </span>
+                  <Flag code={member.nationality} size={20} />
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
