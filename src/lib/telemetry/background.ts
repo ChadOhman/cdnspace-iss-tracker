@@ -24,6 +24,7 @@ import {
   archiveTelemetryChannel,
   pruneOldData,
   upsertEvent,
+  upsertScheduledEvent,
   removeStaleEvents,
   activateScheduledEvents,
   getCurrentActiveEvent,
@@ -63,13 +64,35 @@ function geocentricRadiusKm(latDeg: number, lonDeg: number, altKm: number): numb
   return Math.sqrt(x * x + y * y + z * z);
 }
 
-export const cache = new TelemetryCache();
-export const sseManager = new SseManager();
-let pollersStarted = false;
+/**
+ * Process-wide state lives on globalThis, not in module scope. Next bundles
+ * this module separately for instrumentation.ts and for the stream route, so
+ * module-level variables exist twice in one process. A module-level
+ * `pollersStarted` flag therefore let both copies start a full set of pollers
+ * (two Lightstreamer connections, two DB pools, every poll running twice).
+ * Sharing cache + sseManager here too means the single set of pollers writes
+ * to the same cache and broadcasts to the same clients the route serves.
+ */
+interface BackgroundState {
+  cache: TelemetryCache;
+  sseManager: SseManager;
+  pollersStarted: boolean;
+}
+const globalBg = globalThis as typeof globalThis & {
+  __issTrackerBackground?: BackgroundState;
+};
+const state: BackgroundState = (globalBg.__issTrackerBackground ??= {
+  cache: new TelemetryCache(),
+  sseManager: new SseManager(),
+  pollersStarted: false,
+});
+
+export const cache = state.cache;
+export const sseManager = state.sseManager;
 
 export function ensurePollers() {
-  if (pollersStarted) return;
-  pollersStarted = true;
+  if (state.pollersStarted) return;
+  state.pollersStarted = true;
 
   // 1. Initialize DB schema
   initializeSchema()
@@ -281,7 +304,9 @@ export function ensurePollers() {
           let upserted = 0;
           for (const event of events) {
             try {
-              await upsertEvent(event);
+              // Not upsertEvent: that would overwrite the live event's
+              // status/actual_start and reset its timer on every poll.
+              await upsertScheduledEvent(event);
               upserted++;
             } catch (err) {
               console.error("[schedule] upsertEvent failed:", err);

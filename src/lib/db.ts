@@ -390,6 +390,58 @@ export async function upsertEvent(event: ISSEvent): Promise<void> {
   );
 }
 
+/**
+ * Upsert an event from the upstream schedule feed (Space Devs).
+ *
+ * The feed only knows the *plan*: it always reports status "scheduled" and no
+ * actual times. Unlike `upsertEvent`, an existing row's lifecycle (status,
+ * actual_start, actual_end) is owned by `activateScheduledEvents` / admin
+ * overrides and is NOT overwritten here. Overwriting it used to knock a live
+ * event back to "scheduled" on every poll, which re-activated it with
+ * actual_start = NOW() and reset the T+ timer every few minutes.
+ *
+ * One exception: if an event already went active but the feed now puts its
+ * start in the future (the event slipped), it goes back to "scheduled" and
+ * its actual_start is cleared.
+ *
+ * Assignment order matters: in MySQL/MariaDB, ON DUPLICATE KEY UPDATE
+ * assignments see columns already updated earlier in the list. actual_start
+ * and status are assigned first, so `status` there still means the stored value.
+ */
+export async function upsertScheduledEvent(event: ISSEvent): Promise<void> {
+  const db = getPool();
+  await db.execute(
+    `INSERT INTO events
+       (id, type, title, description, status,
+        scheduled_start, scheduled_end,
+        actual_start, actual_end, metadata)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       actual_start    = CASE WHEN status = 'active' AND VALUES(scheduled_start) > NOW()
+                              THEN NULL ELSE actual_start END,
+       status          = CASE WHEN status = 'active' AND VALUES(scheduled_start) > NOW()
+                              THEN 'scheduled' ELSE status END,
+       type            = VALUES(type),
+       title           = VALUES(title),
+       description     = VALUES(description),
+       scheduled_start = VALUES(scheduled_start),
+       scheduled_end   = VALUES(scheduled_end),
+       metadata        = VALUES(metadata)`,
+    [
+      event.id,
+      event.type,
+      event.title,
+      event.description,
+      event.status,
+      new Date(event.scheduledStart),
+      new Date(event.scheduledEnd),
+      event.actualStart != null ? new Date(event.actualStart) : null,
+      event.actualEnd != null ? new Date(event.actualEnd) : null,
+      JSON.stringify(event.metadata),
+    ]
+  );
+}
+
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
 const METRIC_COLUMN_ALLOWLIST = new Set([
@@ -622,7 +674,7 @@ export async function activateScheduledEvents(): Promise<number> {
 
   const [activateResult] = await db.execute(
     `UPDATE events
-     SET status = 'active', actual_start = NOW()
+     SET status = 'active', actual_start = COALESCE(actual_start, NOW())
      WHERE status = 'scheduled' AND scheduled_start <= NOW()`
   );
   total += (activateResult as { affectedRows?: number }).affectedRows ?? 0;
