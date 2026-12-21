@@ -183,6 +183,15 @@ export async function initializeSchema(): Promise<void> {
     )
   `);
 
+  // Small key/value store for operator-set site state (e.g. telemetry notice).
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS site_settings (
+      name       VARCHAR(64) NOT NULL PRIMARY KEY,
+      value      TEXT        NOT NULL,
+      updated_at DATETIME(3) NOT NULL
+    )
+  `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS timeline_activities (
       id         BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -453,6 +462,31 @@ export async function upsertScheduledEvent(event: ISSEvent): Promise<void> {
       JSON.stringify(event.metadata),
     ]
   );
+}
+
+// ─── Site Settings ────────────────────────────────────────────────────────────
+
+export async function getSiteSetting(name: string): Promise<string | null> {
+  const db = getPool();
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT value FROM site_settings WHERE name = ?`,
+    [name]
+  );
+  return rows.length > 0 ? (rows[0].value as string) : null;
+}
+
+export async function setSiteSetting(name: string, value: string): Promise<void> {
+  const db = getPool();
+  await db.execute(
+    `INSERT INTO site_settings (name, value, updated_at) VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)`,
+    [name, value, new Date()]
+  );
+}
+
+export async function deleteSiteSetting(name: string): Promise<void> {
+  const db = getPool();
+  await db.execute(`DELETE FROM site_settings WHERE name = ?`, [name]);
 }
 
 // ─── Docking Overrides ────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import type { OrbitalState, ISSTelemetry, SolarActivity, ISSEvent, CrewMember, DockedSpacecraft } from "@/lib/types";
+import type { OrbitalState, ISSTelemetry, SolarActivity, ISSEvent, CrewMember, DockedSpacecraft, TelemetryStatus } from "@/lib/types";
 
 export interface CrewRoster {
   expedition: number;
@@ -19,6 +19,7 @@ interface TelemetryStreamState {
   reconnecting: boolean;
   lastUpdate: number | null;
   visitorCount: number;
+  telemetryStatus: TelemetryStatus | null;
 }
 
 const INITIAL_RECONNECT_DELAY_MS = 1000;
@@ -36,6 +37,7 @@ export function useTelemetryStream(enabled: boolean = true): TelemetryStreamStat
     reconnecting: false,
     lastUpdate: null,
     visitorCount: 0,
+    telemetryStatus: null,
   });
 
   const retryCountRef = useRef(0);
@@ -81,6 +83,7 @@ export function useTelemetryStream(enabled: boolean = true): TelemetryStreamStat
             crew: data.crew ?? prev.crew,
             docking: data.docking ?? prev.docking,
             visitorCount: data.visitorCount ?? prev.visitorCount,
+            telemetryStatus: data.telemetryStatus ?? prev.telemetryStatus,
             lastUpdate: Date.now(),
           }));
         } catch {

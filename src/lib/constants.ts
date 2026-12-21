@@ -19,6 +19,10 @@ export const SCHEDULE_POLL_INTERVAL_MS = 15 * 60 * 1000;       // 15 minutes
 export const SSE_BROADCAST_INTERVAL_MS = 1000;                  // 1 second
 export const SSE_KEEPALIVE_INTERVAL_MS = 30 * 1000;             // 30 seconds
 export const VISITOR_COUNT_INTERVAL_MS = 5000;                  // 5 seconds
+/** No NASA telemetry update for this long → show the "awaiting telemetry" bar. */
+export const TELEMETRY_STALE_MS = 10 * 60 * 1000;                  // 10 minutes
+/** After a restart, how long to wait for the first update before calling it stale. */
+export const TELEMETRY_BOOT_GRACE_MS = 2 * 60 * 1000;             // 2 minutes
 export const CREW_POLL_INTERVAL_MS = 6 * 60 * 60 * 1000;       // 6 hours
 
 // Orbital constants

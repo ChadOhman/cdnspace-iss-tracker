@@ -275,6 +275,12 @@ export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>
     support: {
       supportProject: "Support this project",
     },
+    telemetryAlert: {
+      title: "Awaiting live telemetry from NASA",
+      neverReceived: "Station systems data isn't arriving from NASA's ISSLIVE feed.",
+      since: "No station systems data from NASA since {time} UTC.",
+      unaffected: "Position and orbit are calculated independently and are unaffected.",
+    },
   },
   fr: {
     common: {
@@ -549,6 +555,12 @@ export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>
     },
     support: {
       supportProject: "Soutenir ce projet",
+    },
+    telemetryAlert: {
+      title: "En attente de la télémétrie en direct de la NASA",
+      neverReceived: "Les données des systèmes de la station n'arrivent pas du flux ISSLIVE de la NASA.",
+      since: "Aucune donnée des systèmes de la station de la NASA depuis {time} UTC.",
+      unaffected: "La position et l'orbite sont calculées indépendamment et ne sont pas affectées.",
     },
   },
 };

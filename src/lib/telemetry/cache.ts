@@ -1,4 +1,4 @@
-import type { OrbitalState, ISSTelemetry, SolarActivity, ISSEvent, DockedSpacecraft } from "../types";
+import type { OrbitalState, ISSTelemetry, SolarActivity, ISSEvent, DockedSpacecraft, TelemetryStatus } from "../types";
 import type { CrewRoster } from "../pollers/crew-poller";
 
 export class TelemetryCache {
@@ -9,6 +9,7 @@ export class TelemetryCache {
   crew: CrewRoster | null = null;
   docking: DockedSpacecraft[] | null = null;
   visitorCount = 0;
+  telemetryStatus: TelemetryStatus = { stale: false, lastUpdateAt: null, note: null };
 
   /** Full payload sent on initial connect */
   getPayload() {
@@ -20,6 +21,7 @@ export class TelemetryCache {
       crew: this.crew,
       docking: this.docking,
       visitorCount: this.visitorCount,
+      telemetryStatus: this.telemetryStatus,
     };
   }
 
@@ -34,6 +36,7 @@ export class TelemetryCache {
       telemetry: this.telemetry,
       activeEvent: this.activeEvent,
       visitorCount: this.visitorCount,
+      telemetryStatus: this.telemetryStatus,
     };
   }
 }
