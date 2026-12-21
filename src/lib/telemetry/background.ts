@@ -17,7 +17,7 @@ import { propagateFromTle } from "@/lib/pollers/sgp4-propagator";
 import { pollSolarActivity } from "@/lib/pollers/solar";
 import { pollSchedule } from "@/lib/pollers/schedule-poller";
 import { pollCrew } from "@/lib/pollers/crew-poller";
-import { pollDocking } from "@/lib/pollers/docking-poller";
+import { pollDocking, type DockingFeed } from "@/lib/pollers/docking-poller";
 import {
   archiveOrbitalState,
   archiveSolar,
@@ -28,7 +28,9 @@ import {
   removeStaleEvents,
   activateScheduledEvents,
   getCurrentActiveEvent,
+  getDockingOverrides,
 } from "@/lib/db";
+import type { DockedSpacecraft } from "@/lib/types";
 import { connectLightstreamer, deriveTelemetry, getLatestChannels } from "@/lib/telemetry/lightstreamer-client";
 import {
   TLE_POLL_INTERVAL_MS,
@@ -77,6 +79,8 @@ interface BackgroundState {
   cache: TelemetryCache;
   sseManager: SseManager;
   pollersStarted: boolean;
+  /** Last raw docking feed (before overrides), for re-applying overrides. */
+  dockingFeed: DockingFeed | null;
 }
 const globalBg = globalThis as typeof globalThis & {
   __issTrackerBackground?: BackgroundState;
@@ -85,10 +89,50 @@ const state: BackgroundState = (globalBg.__issTrackerBackground ??= {
   cache: new TelemetryCache(),
   sseManager: new SseManager(),
   pollersStarted: false,
+  dockingFeed: null,
 });
+// A state object created by an older build (dev hot reload) lacks newer fields.
+state.dockingFeed ??= null;
 
 export const cache = state.cache;
 export const sseManager = state.sseManager;
+
+/** Raw docking feed as last fetched (no overrides applied), or null. */
+export function getDockingFeed(): DockingFeed | null {
+  return state.dockingFeed;
+}
+
+/**
+ * Overlay admin port overrides on the last raw docking feed, then update the
+ * cache and push to clients. An override applies only while the feed still
+ * reports the port it reported when the override was set, so once the
+ * maintainer updates the feed (or the vehicle moves again) the feed wins and
+ * a forgotten override can't pin a stale port. If the DB is unreachable the
+ * raw feed is served.
+ */
+export async function applyDockingOverrides(): Promise<void> {
+  const feed = state.dockingFeed;
+  if (!feed) return;
+
+  const overrides = await getDockingOverrides().catch((err) => {
+    console.error("[docking] Loading overrides failed:", err.message ?? err);
+    return [];
+  });
+  const byName = new Map(overrides.map((o) => [o.vehicleName.toLowerCase(), o]));
+
+  const vehicles: DockedSpacecraft[] = feed.vehicles.map((v) => {
+    const o = byName.get(v.name.toLowerCase());
+    if (!o || o.feedPort.toLowerCase() !== v.port.toLowerCase()) return v;
+    return {
+      ...v,
+      port: o.port,
+      portOverride: { feedPort: v.port, note: o.note, updatedAt: o.updatedAt },
+    };
+  });
+
+  cache.docking = vehicles;
+  sseManager.broadcast("docking", vehicles);
+}
 
 export function ensurePollers() {
   if (state.pollersStarted) return;
@@ -367,10 +411,10 @@ export function ensurePollers() {
   // 10. Docking status poller: fetch alongside crew (same interval)
   const runDockingPoll = () => {
     pollDocking()
-      .then((vehicles) => {
-        if (vehicles) {
-          cache.docking = vehicles;
-          sseManager.broadcast("docking", vehicles);
+      .then(async (feed) => {
+        if (feed) {
+          state.dockingFeed = feed;
+          await applyDockingOverrides();
         }
       })
       .catch((err) => {

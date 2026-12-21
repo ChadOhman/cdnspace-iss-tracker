@@ -488,6 +488,22 @@ export interface DockedSpacecraft {
   image?: string;
   patch?: string;
   flagCode: string;
+  /**
+   * When the upstream feed (Corquaid ISS API) last changed, from its
+   * Last-Modified header. Null/absent if unknown. The feed is maintained by
+   * hand, so this tells readers how fresh the port data is.
+   */
+  feedUpdatedAt?: number | null;
+  /**
+   * Present when `port` comes from a manual admin correction rather than the
+   * feed. `feedPort` is what the feed still reports; the override stops
+   * applying as soon as the feed reports anything else.
+   */
+  portOverride?: {
+    feedPort: string;
+    note: string | null;
+    updatedAt: number;
+  };
 }
 
 // ─── Pass Predictions ────────────────────────────────────────────────────────

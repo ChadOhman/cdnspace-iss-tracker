@@ -23,6 +23,13 @@ interface ISSEvent {
   scheduledEnd?: number;
 }
 
+interface DockingAdminData {
+  feed: { name: string; port: string }[] | null;
+  feedUpdatedAt: number | null;
+  overrides: { vehicleName: string; port: string; feedPort: string; note: string | null; updatedAt: number }[];
+  ports: string[];
+}
+
 const EVENT_TYPES = ["EVA", "docking", "berthing", "undocking", "launch", "landing", "crew", "experiment", "maintenance", "other"];
 
 const emptyForm: EventForm = {
@@ -43,6 +50,9 @@ export default function AdminPage() {
   const [statusMsg, setStatusMsg] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [pageViews, setPageViews] = useState<number | null>(null);
+  const [docking, setDocking] = useState<DockingAdminData | null>(null);
+  // Per-vehicle draft port/note in the docking override form
+  const [dockDraft, setDockDraft] = useState<Record<string, { port: string; note: string }>>({});
 
   const headers = {
     "Content-Type": "application/json",
@@ -62,8 +72,9 @@ export default function AdminPage() {
       const data = await res.json() as ISSEvent[];
       setEvents(Array.isArray(data) ? data : []);
       setAuthed(true);
-      // Load site stats alongside events
+      // Load site stats and docking overrides alongside events
       loadStats();
+      loadDocking();
     } catch (e) {
       showStatus(`Error: ${e instanceof Error ? e.message : "Unknown error"}`);
     } finally {
@@ -99,6 +110,57 @@ export default function AdminPage() {
       }
     } catch {
       // non-fatal
+    }
+  }
+
+  async function loadDocking() {
+    try {
+      const res = await fetch("/api/admin/docking", { headers });
+      if (!res.ok) return;
+      setDocking((await res.json()) as DockingAdminData);
+      setDockDraft({});
+    } catch {
+      // non-fatal
+    }
+  }
+
+  async function saveDockingOverride(vehicle: string, port: string, note: string) {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/docking", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ vehicle, port, note }),
+      });
+      const data = (await res.json()) as { error?: string; override?: boolean };
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      showStatus(
+        data.override
+          ? `${vehicle}: port set to ${port}`
+          : `${vehicle}: feed already reports ${port}, no override needed`
+      );
+      await loadDocking();
+    } catch (e) {
+      showStatus(`Error: ${e instanceof Error ? e.message : "Unknown error"}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function clearDockingOverride(vehicle: string) {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/admin/docking?vehicle=${encodeURIComponent(vehicle)}`, {
+        method: "DELETE",
+        headers,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      showStatus(`${vehicle}: override removed, using feed port`);
+      await loadDocking();
+    } catch (e) {
+      showStatus(`Error: ${e instanceof Error ? e.message : "Unknown error"}`);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -278,6 +340,89 @@ export default function AdminPage() {
                   Fabricates a completed reboost event (+2.4 km) to verify timeline and banner rendering.
                 </span>
               </div>
+            </div>
+
+            {/* Docking port overrides */}
+            <div style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "16px" }}>
+              <div style={{ fontSize: 10, color: "#00e5ff", letterSpacing: "0.1em", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+                DOCKING PORTS
+                <button onClick={loadDocking} disabled={loading} style={{ ...btnStyle("secondary"), fontSize: 9, padding: "1px 6px" }}>
+                  {t("pages.refresh")}
+                </button>
+              </div>
+              <div style={{ fontSize: 9, color: "#8892a4", marginBottom: 10, lineHeight: 1.5 }}>
+                Corrects the hand-maintained community feed when it lags (e.g. after a relocation).
+                An override only applies while the feed still lists the port it listed when you set it;
+                once the feed changes, the feed wins again.
+                {docking?.feedUpdatedAt != null && (
+                  <> Feed last updated {new Date(docking.feedUpdatedAt).toUTCString()}.</>
+                )}
+              </div>
+              {!docking?.feed ? (
+                <div style={{ fontSize: 10, color: "#4a5568" }}>Docking feed not loaded yet.</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {docking.feed.map((v) => {
+                    const ov = docking.overrides.find(
+                      (o) => o.vehicleName.toLowerCase() === v.name.toLowerCase()
+                    );
+                    const active = ov && ov.feedPort.toLowerCase() === v.port.toLowerCase();
+                    const draft = dockDraft[v.name] ?? {
+                      port: active ? ov.port : v.port,
+                      note: active ? ov.note ?? "" : "",
+                    };
+                    const setDraft = (patch: Partial<{ port: string; note: string }>) =>
+                      setDockDraft((d) => ({ ...d, [v.name]: { ...draft, ...patch } }));
+                    return (
+                      <div key={v.name} style={{
+                        display: "grid",
+                        gridTemplateColumns: "1.2fr 1fr 1.2fr auto",
+                        gap: 8,
+                        alignItems: "center",
+                        padding: "6px 8px",
+                        background: active ? "rgba(255,140,0,0.05)" : "rgba(255,255,255,0.02)",
+                        border: `1px solid ${active ? "rgba(255,140,0,0.25)" : "rgba(255,255,255,0.06)"}`,
+                        borderRadius: 4,
+                      }}>
+                        <div style={{ fontSize: 11 }}>
+                          {v.name}
+                          <div style={{ fontSize: 9, color: "#8892a4" }}>
+                            Feed: {v.port}
+                            {active && <span style={{ color: "#ff8c00" }}> · overridden</span>}
+                            {ov && !active && <span style={{ color: "#4a5568" }}> · old override inactive (feed changed)</span>}
+                          </div>
+                        </div>
+                        <select value={draft.port} onChange={(e) => setDraft({ port: e.target.value })} style={inputStyle}>
+                          {docking.ports.map((p) => (
+                            <option key={p} value={p}>{p}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={draft.note}
+                          onChange={(e) => setDraft({ note: e.target.value })}
+                          placeholder="Note (optional)"
+                          style={inputStyle}
+                        />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            onClick={() => saveDockingOverride(v.name, draft.port, draft.note)}
+                            disabled={loading}
+                            style={btnStyle("primary")}
+                          >
+                            Save
+                          </button>
+                          {ov && (
+                            <button onClick={() => clearDockingOverride(v.name)} disabled={loading} style={btnStyle("danger")}>
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Create event form */}

@@ -170,6 +170,19 @@ export async function initializeSchema(): Promise<void> {
     )
   `);
 
+  // Manual corrections to the hand-maintained Corquaid docking feed. feed_port
+  // is what the feed reported when the override was set; the override only
+  // applies while the feed still reports that port (see applyDockingOverrides).
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS docking_overrides (
+      vehicle_name VARCHAR(128) NOT NULL PRIMARY KEY,
+      port         VARCHAR(64)  NOT NULL,
+      feed_port    VARCHAR(64)  NOT NULL,
+      note         VARCHAR(255),
+      updated_at   DATETIME(3)  NOT NULL
+    )
+  `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS timeline_activities (
       id         BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -440,6 +453,57 @@ export async function upsertScheduledEvent(event: ISSEvent): Promise<void> {
       JSON.stringify(event.metadata),
     ]
   );
+}
+
+// ─── Docking Overrides ────────────────────────────────────────────────────────
+
+export interface DockingOverride {
+  vehicleName: string;
+  port: string;
+  feedPort: string;
+  note: string | null;
+  updatedAt: number;
+}
+
+export async function getDockingOverrides(): Promise<DockingOverride[]> {
+  const db = getPool();
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT vehicle_name, port, feed_port, note, updated_at FROM docking_overrides`
+  );
+  return rows.map((r) => ({
+    vehicleName: r.vehicle_name as string,
+    port: r.port as string,
+    feedPort: r.feed_port as string,
+    note: (r.note as string | null) ?? null,
+    updatedAt: new Date(r.updated_at as string).getTime(),
+  }));
+}
+
+export async function setDockingOverride(
+  vehicleName: string,
+  port: string,
+  feedPort: string,
+  note: string | null
+): Promise<void> {
+  const db = getPool();
+  await db.execute(
+    `INSERT INTO docking_overrides (vehicle_name, port, feed_port, note, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       port = VALUES(port), feed_port = VALUES(feed_port),
+       note = VALUES(note), updated_at = VALUES(updated_at)`,
+    [vehicleName, port, feedPort, note, new Date()]
+  );
+}
+
+/** Returns true if an override was removed. */
+export async function deleteDockingOverride(vehicleName: string): Promise<boolean> {
+  const db = getPool();
+  const [result] = await db.execute(
+    `DELETE FROM docking_overrides WHERE vehicle_name = ?`,
+    [vehicleName]
+  );
+  return ((result as { affectedRows?: number }).affectedRows ?? 0) > 0;
 }
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
