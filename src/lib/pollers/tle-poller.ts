@@ -69,12 +69,31 @@ export function checkTleEpoch(tle: TleData, nowMs: number): TleProblem | null {
   return null;
 }
 
-/** In-memory cache of the most-recently fetched TLE. */
-let currentTle: TleData | null = null;
+/**
+ * The cached element set lives on globalThis, not in module scope. Next
+ * bundles this module separately for instrumentation.ts and for each API
+ * route that imports it, so a module-level variable exists once per bundle.
+ * With a module-level cache the background poller refreshed only its own
+ * copy: /api/orbit and /api/passes each fetched a set on their first request
+ * and then kept propagating from it until the next restart.
+ */
+interface TleState {
+  /** The most recently accepted element set. */
+  current: TleData | null;
+  /** A poll that is still running, so concurrent callers share one fetch. */
+  inFlight: Promise<TleData | null> | null;
+}
+const globalTle = globalThis as typeof globalThis & {
+  __issTrackerTle?: TleState;
+};
+const tleState: TleState = (globalTle.__issTrackerTle ??= {
+  current: null,
+  inFlight: null,
+});
 
 /** Returns the cached TLE without triggering a network request. */
 export function getCurrentTle(): TleData | null {
-  return currentTle;
+  return tleState.current;
 }
 
 /**
@@ -84,8 +103,18 @@ export function getCurrentTle(): TleData | null {
  * checkTleEpoch). If every source fails or is unusable, we keep whichever
  * set we know of — cached or just rejected — whose epoch is closest to now,
  * so the tracker degrades to "slightly stale" rather than "confidently wrong".
+ *
+ * Callers that overlap (the boot poll and a request arriving on a cold
+ * server, say) share one round of fetches instead of each starting their own.
  */
-export async function pollTle(): Promise<TleData | null> {
+export function pollTle(): Promise<TleData | null> {
+  tleState.inFlight ??= fetchBestTle().finally(() => {
+    tleState.inFlight = null;
+  });
+  return tleState.inFlight;
+}
+
+async function fetchBestTle(): Promise<TleData | null> {
   const now = Date.now();
   const rejected: TleData[] = [];
 
@@ -102,12 +131,12 @@ export async function pollTle(): Promise<TleData | null> {
       continue;
     }
 
-    currentTle = result;
+    tleState.current = result;
     console.log(`[tle] Fetched TLE from ${host}`);
-    return currentTle;
+    return tleState.current;
   }
 
-  const fallbacks = currentTle ? [currentTle, ...rejected] : rejected;
+  const fallbacks = tleState.current ? [tleState.current, ...rejected] : rejected;
   if (fallbacks.length === 0) {
     console.error("[tle] All TLE sources failed, no cached TLE available");
     return null;
@@ -115,20 +144,21 @@ export async function pollTle(): Promise<TleData | null> {
 
   const distance = (t: TleData) => Math.abs(tleEpochToMs(t.line1) - now);
   const best = fallbacks.reduce((a, b) => (distance(b) < distance(a) ? b : a));
-  if (best === currentTle) {
+  if (best === tleState.current) {
     console.warn("[tle] No source returned a usable TLE, using cached TLE");
   } else {
     console.error(
       `[tle] No source returned a usable TLE — falling back to the closest epoch available (${new Date(tleEpochToMs(best.line1)).toISOString()}); position may be inaccurate`
     );
   }
-  currentTle = best;
-  return currentTle;
+  tleState.current = best;
+  return tleState.current;
 }
 
 /** Test hook: forget the cached TLE. */
 export function resetTleCacheForTests(): void {
-  currentTle = null;
+  tleState.current = null;
+  tleState.inFlight = null;
 }
 
 async function tryFetchTle(url: string): Promise<TleData | null> {

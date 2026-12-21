@@ -118,22 +118,25 @@ export function propagateFromTle(tle: TleData, date: Date): OrbitalState | null 
   const isInSunlight = fraction < 0.5;
 
   // ── Beta angle ────────────────────────────────────────────────────────────
-  // Beta angle = angle between the orbital plane and the Sun-Earth vector.
-  // Formula: β = arcsin(cos(sunDec) * sin(RAAN - sunRA) * sin(inc) + sin(sunDec) * cos(inc))
+  // Beta angle = angle between the orbital plane and the Sun-Earth vector,
+  // i.e. arcsin of the orbit normal (r × v) dotted with the Sun direction.
   //
-  // We derive RAAN from TLE line 2 (columns 17–24, 0-indexed) and inclination
-  // is already parsed above. Sun position comes from satellite.js sunPos().
+  // The normal comes from the propagated state at `date`, not from the RAAN
+  // printed in TLE line 2. That RAAN is only true at the set's epoch: the ISS
+  // orbit plane precesses about 5° per day, so the epoch value made beta drift
+  // by roughly 3.7° for every day of element-set age.
   //
-  // rsun is in ECI (km). Convert to unit vector to get RA/Dec.
-  const raan = parseFloat(tle.line2.substring(17, 25).trim()) * (Math.PI / 180);
-  const incRad = inclination * (Math.PI / 180);
+  // rsun is in ECI (km), the same frame as position and velocity.
+  const normal = {
+    x: position.y * velocity.z - position.z * velocity.y,
+    y: position.z * velocity.x - position.x * velocity.z,
+    z: position.x * velocity.y - position.y * velocity.x,
+  };
+  const normalMag = Math.sqrt(normal.x ** 2 + normal.y ** 2 + normal.z ** 2);
   const sunMag = Math.sqrt(rsun.x ** 2 + rsun.y ** 2 + rsun.z ** 2);
-  const sunDec = Math.asin(rsun.z / sunMag);          // radians
-  const sunRA  = Math.atan2(rsun.y, rsun.x);           // radians
-  const betaRad = Math.asin(
-    Math.cos(sunDec) * Math.sin(raan - sunRA) * Math.sin(incRad) +
-    Math.sin(sunDec) * Math.cos(incRad)
-  );
+  const sinBeta =
+    (normal.x * rsun.x + normal.y * rsun.y + normal.z * rsun.z) / (normalMag * sunMag);
+  const betaRad = Math.asin(Math.max(-1, Math.min(1, sinBeta)));
   const betaAngle = betaRad * (180 / Math.PI);
 
   // ── Sunrise/Sunset prediction ──────────────────────────────────────────────

@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
+import { sunPos, jday } from "satellite.js";
 import { propagateFromTle, unwrapRevolutionNumber } from "../sgp4-propagator";
 
 // Sample ISS TLE (epoch ~2024-04-09 12:00 UTC)
@@ -152,5 +153,64 @@ describe("revolution number", () => {
   it("leaves a pre-rollover count alone", () => {
     // 2010-06-01: about 65,700 orbits flown, counter not yet wrapped.
     expect(unwrapRevolutionNumber(65_800, Date.UTC(2010, 5, 1))).toBe(65_800);
+  });
+});
+
+describe("beta angle", () => {
+  // Real catalogue set captured 2026-12-21; epoch 2026-12-20T19:15:34Z.
+  const NORAD_2026 = {
+    line1: "1 25544U 98067A   26354.80248596  .00003030  00000-0  61201-4 0  9992",
+    line2: "2 25544  51.6321  96.4588 0006895 150.0174 210.1211 15.49933219600680",
+  };
+  const EPOCH_MS = Date.UTC(2026, 0, 1) + (354.80248596 - 1) * 86_400_000;
+  const DEG = Math.PI / 180;
+  const RAAN_AT_EPOCH = 96.4588;
+  const INCLINATION = 51.6321;
+
+  /** Textbook beta angle for a given RAAN, with the Sun where satellite.js puts it. */
+  function betaForRaan(raanDeg: number, at: Date): number {
+    const { rsun } = sunPos(jday(at));
+    const mag = Math.hypot(rsun.x, rsun.y, rsun.z);
+    const sunDec = Math.asin(rsun.z / mag);
+    const sunRa = Math.atan2(rsun.y, rsun.x);
+    return (
+      Math.asin(
+        Math.cos(sunDec) * Math.sin(raanDeg * DEG - sunRa) * Math.sin(INCLINATION * DEG) +
+          Math.sin(sunDec) * Math.cos(INCLINATION * DEG)
+      ) / DEG
+    );
+  }
+
+  /** Nodal regression from Earth's oblateness (J2), degrees per day. */
+  function raanDriftDegPerDay(): number {
+    const J2 = 1.08263e-3;
+    const EARTH_EQUATORIAL_KM = 6378.137;
+    const GM = 398600.4418;
+    const meanMotionRadS = (15.49933219 * 2 * Math.PI) / 86_400;
+    const a = Math.cbrt(GM / meanMotionRadS ** 2);
+    const e = 0.0006895;
+    const rate =
+      (-1.5 * meanMotionRadS * J2 * (EARTH_EQUATORIAL_KM / a) ** 2 * Math.cos(INCLINATION * DEG)) /
+      (1 - e * e) ** 2;
+    return (rate * 86_400) / DEG;
+  }
+
+  it("matches the textbook formula at the element set's epoch", () => {
+    const at = new Date(EPOCH_MS);
+    const state = propagateFromTle(NORAD_2026, at)!;
+    expect(Math.abs(state.betaAngle - betaForRaan(RAAN_AT_EPOCH, at))).toBeLessThan(0.1);
+  });
+
+  // Regression: beta used the RAAN printed in the TLE, which is only true at
+  // the epoch. A day later the orbit plane has turned about 5 degrees and the
+  // reported beta was off by about 3.7 degrees.
+  it.each([1, 2, -1.5])("follows the orbit plane as it precesses (%p days from epoch)", (days) => {
+    const at = new Date(EPOCH_MS + days * 86_400_000);
+    const state = propagateFromTle(NORAD_2026, at)!;
+    const precessed = betaForRaan(RAAN_AT_EPOCH + raanDriftDegPerDay() * days, at);
+    const frozen = betaForRaan(RAAN_AT_EPOCH, at);
+
+    expect(Math.abs(state.betaAngle - precessed)).toBeLessThan(0.2);
+    expect(Math.abs(state.betaAngle - frozen)).toBeGreaterThan(2);
   });
 });
