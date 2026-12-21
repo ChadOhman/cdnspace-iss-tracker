@@ -131,3 +131,65 @@ describe("pollTle", () => {
     expect(await pollTle()).toBeNull();
   });
 });
+
+describe("shared element cache", () => {
+  const realFetch = global.fetch;
+
+  beforeEach(() => {
+    resetTleCacheForTests();
+    jest.useFakeTimers({ now: NOW });
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    global.fetch = realFetch;
+    resetTleCacheForTests();
+  });
+
+  // Regression: Next bundles this module once for the background pollers and
+  // once per API route. With a module-level cache, /api/orbit and /api/passes
+  // fetched their own set on first use and never saw the poller's refreshes.
+  it("is seen by every copy of the module in the process", async () => {
+    const loadCopy = () => {
+      let copy!: typeof import("../tle-poller");
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        copy = require("../tle-poller");
+      });
+      return copy;
+    };
+    const pollerCopy = loadCopy();
+    const routeCopy = loadCopy();
+    expect(routeCopy.getCurrentTle).not.toBe(pollerCopy.getCurrentTle);
+
+    const fetchMock = mockSources({
+      "live.ariss.org": respond(`ISS (ZARYA)\n${NORAD.line1}\n${NORAD.line2}\n`, "text/plain"),
+    });
+    await pollerCopy.pollTle();
+    const fetchesAfterPoll = fetchMock.mock.calls.length;
+
+    // The route's copy sees the refreshed set without fetching anything itself.
+    expect(routeCopy.getCurrentTle()).toEqual(NORAD);
+    expect(fetchMock.mock.calls.length).toBe(fetchesAfterPoll);
+  });
+
+  it("shares one round of fetches between overlapping polls", async () => {
+    const fetchMock = mockSources({
+      "live.ariss.org": respond(`ISS (ZARYA)\n${NORAD.line1}\n${NORAD.line2}\n`, "text/plain"),
+    });
+    const [a, b] = await Promise.all([pollTle(), pollTle()]);
+    expect(a).toEqual(NORAD);
+    expect(b).toEqual(NORAD);
+    const hosts = fetchMock.mock.calls.map((c) => new URL(String(c[0])).hostname);
+    expect(hosts.filter((h) => h === "live.ariss.org")).toHaveLength(1);
+
+    // A later poll starts a fresh round.
+    await pollTle();
+    const hostsAfter = fetchMock.mock.calls.map((c) => new URL(String(c[0])).hostname);
+    expect(hostsAfter.filter((h) => h === "live.ariss.org")).toHaveLength(2);
+  });
+});
