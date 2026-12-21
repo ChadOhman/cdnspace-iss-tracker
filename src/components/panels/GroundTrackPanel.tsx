@@ -156,6 +156,17 @@ function buildNightPolygonAtElevation(
 
 interface GroundTrackPanelProps {
   orbital: OrbitalState | null;
+  /**
+   * Render only the map, without the panel frame (used by the new overview).
+   * The map then shows exactly one world across its width, sized by the
+   * `--map-ratio` CSS variable, and leaves the scroll wheel to the page.
+   */
+  bare?: boolean;
+}
+
+/** Zoom level at which one copy of the world spans `widthPx` (256 px at zoom 0). */
+function worldFitZoom(widthPx: number): number {
+  return Math.log2(Math.max(widthPx, 256) / 256);
 }
 
 // ISS orbital parameters for future track prediction
@@ -168,7 +179,7 @@ const FUTURE_STEPS = 180; // 180 steps × 30s = 90 minutes
 const FUTURE_STEP_SEC = 30;
 const MAX_PATH_POINTS = 5400; // 90 minutes at 1 point/sec
 
-export default function GroundTrackPanel({ orbital }: GroundTrackPanelProps) {
+export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackPanelProps) {
   const { t } = useLocale();
   const mapRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -241,6 +252,9 @@ export default function GroundTrackPanel({ orbital }: GroundTrackPanelProps) {
     []
   );
 
+  // Read once at mount: the map is created a single time.
+  const bareRef = useRef(bare);
+
   // Initialize Leaflet map
   useEffect(() => {
     if (!mapRef.current) return;
@@ -253,14 +267,33 @@ export default function GroundTrackPanel({ orbital }: GroundTrackPanelProps) {
       // @ts-expect-error Leaflet attaches _leaflet_id
       if (mapRef.current._leaflet_id) return;
 
+      const isBare = bareRef.current;
+      const fitZoom = worldFitZoom(mapRef.current.clientWidth);
       const map = L.map(mapRef.current, {
-        center: [20, 0],
-        zoom: 1,
+        center: isBare ? [0, 0] : [20, 0],
+        zoom: isBare ? fitZoom : 1,
+        minZoom: isBare ? fitZoom : 0,
+        // Fractional zoom lets the world fit the card's width exactly.
+        zoomSnap: isBare ? 0 : 1,
         zoomControl: true,
         attributionControl: false,
-        scrollWheelZoom: true,
+        // In the scrolling layout the wheel must scroll the page, not zoom the map.
+        scrollWheelZoom: !isBare,
         worldCopyJump: true,
       });
+
+      if (isBare) {
+        // Keep one world across the width when the card is resized, unless the
+        // visitor has zoomed in.
+        let fitted = fitZoom;
+        map.on("resize", () => {
+          const next = worldFitZoom(map.getSize().x);
+          const atFit = map.getZoom() <= fitted + 0.01;
+          map.setMinZoom(next);
+          if (atFit || map.getZoom() < next) map.setView([0, 0], next, { animate: false });
+          fitted = next;
+        });
+      }
 
       // Satellite imagery basemap
       L.tileLayer(
@@ -388,7 +421,8 @@ export default function GroundTrackPanel({ orbital }: GroundTrackPanelProps) {
 
     // Center map only on first fix
     if (!initialCenteredRef.current) {
-      mapInstanceRef.current.setView([20, 0], 1);
+      // The frameless map is already fitted to its width.
+      if (!bareRef.current) mapInstanceRef.current.setView([20, 0], 1);
       initialCenteredRef.current = true;
     }
 
@@ -437,6 +471,15 @@ export default function GroundTrackPanel({ orbital }: GroundTrackPanelProps) {
       TRACK ↗
     </Link>
   );
+
+  if (bare) {
+    return (
+      <div
+        ref={mapRef}
+        style={{ width: "100%", aspectRatio: "var(--map-ratio, 2.1)", maxHeight: "72vh", borderRadius: 8 }}
+      />
+    );
+  }
 
   return (
     <PanelFrame
