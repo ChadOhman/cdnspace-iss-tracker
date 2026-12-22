@@ -53,6 +53,7 @@ import UpcomingEventsPanel from "@/components/panels/UpcomingEventsPanel";
 import DayNightPanel from "@/components/panels/DayNightPanel";
 import TdrsPanel from "@/components/panels/TdrsPanel";
 import DockingPortsPanel from "@/components/panels/DockingPortsPanel";
+import { useHint } from "./SystemsParts";
 
 // Leaflet needs the browser, so the map never renders on the server.
 const GroundTrackPanel = dynamic(() => import("@/components/panels/GroundTrackPanel"), {
@@ -499,20 +500,25 @@ function OrbitStats({ orbital }: { orbital: OrbitalState }) {
       <Stat label={t("next.period")} value={formatPeriod(orbital.period)} />
       <Stat label={t("next.apoPeri")} value={`${apo.value.toFixed(0)} / ${peri.value.toFixed(0)}`} unit={apo.unit} />
       <Stat label={t("next.inclination")} value={`${orbital.inclination.toFixed(2)}°`} />
-      <Stat label={t("next.beta")} value={`${orbital.betaAngle.toFixed(1)}°`} />
+      <Stat label={t("next.beta")} value={`${orbital.betaAngle.toFixed(1)}°`} hint={t("next.betaHint")} />
       <Stat label={t("next.eccentricity")} value={orbital.eccentricity.toFixed(5)} />
       <Stat label={t("next.orbitNumber")} value={`#${formatOrbitNumber(orbital.revolutionNumber)}`} />
     </dl>
   );
 }
 
-function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
+function Stat({ label, value, unit, hint }: { label: string; value: string; unit?: string; hint?: string }) {
+  const explain = useHint(hint, label);
   return (
     <div className="nx-stat">
-      <dt className="nx-label">{label}</dt>
+      <dt className="nx-label">
+        {label}
+        {explain.button}
+      </dt>
       <dd className="nx-stat-value" style={{ margin: 0 }}>
         {value} {unit && <small>{unit}</small>}
       </dd>
+      {explain.panel && <dd style={{ margin: 0 }}>{explain.panel}</dd>}
     </div>
   );
 }

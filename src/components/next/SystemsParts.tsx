@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useLocale } from "@/context/LocaleContext";
 import type { DecodedState, Tone } from "@/lib/telemetry/status-codes";
 
@@ -12,6 +12,55 @@ export const TONE_WORD: Record<Tone, string | null> = {
   bad: "sys.toneBad",
   none: null,
 };
+
+/**
+ * A plain-language explanation behind a small "?" button beside a label.
+ * Pointing at the button shows the text as a tooltip; a tap, a click or Enter
+ * opens it in place, so it also works by touch and by keyboard. The button and
+ * the opened text come back separately so each can sit where the layout needs.
+ */
+export function useHint(text: string | undefined, about?: string): { button: ReactNode; panel: ReactNode } {
+  const { t } = useLocale();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  if (!text) return { button: null, panel: null };
+  const label = about ? `${t("sys.hintAbout")}${t("next.colon")} ${about}` : t("sys.hintAbout");
+  return {
+    button: (
+      <button
+        type="button"
+        className="nx-hint"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        // Once the text is open on the page, a tooltip would only repeat it.
+        title={open ? undefined : text}
+        onClick={() => setOpen((was) => !was)}
+      >
+        ?
+      </button>
+    ),
+    panel: open ? (
+      <span id={id} className="nx-hint-text" role="note">
+        {text}
+      </span>
+    ) : null,
+  };
+}
+
+/**
+ * A thin bar showing where a reading sits on a fixed scale. Decorative: the
+ * number beside it carries the reading, so the bar is hidden from screen
+ * readers.
+ */
+export function Bar({ percent, tone = "none" }: { percent: number; tone?: Tone }) {
+  const pct = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0;
+  return (
+    <span className={`nx-fill nx-kv-bar nx-tone-${tone}`} aria-hidden="true">
+      <span style={{ width: `${pct}%` }} />
+    </span>
+  );
+}
 
 export function CardHeading({ id, title, sub }: { id: string; title: string; sub: string }) {
   return (
@@ -66,23 +115,59 @@ export function StatePill({ state }: { state: DecodedState }) {
   );
 }
 
-/** Name on the left, value on the right, optional detail line underneath. */
-export function Row({ name, children, detail }: { name: ReactNode; children: ReactNode; detail?: ReactNode }) {
+/**
+ * Name on the left, value on the right. Optionally an explanation behind a
+ * "?" button, a bar and a detail line underneath.
+ */
+export function Row({
+  name,
+  children,
+  detail,
+  hint,
+  bar,
+}: {
+  name: ReactNode;
+  children: ReactNode;
+  detail?: ReactNode;
+  hint?: string;
+  bar?: ReactNode;
+}) {
+  const explain = useHint(hint, typeof name === "string" ? name : undefined);
   return (
     <div className="nx-kv">
-      <span className="nx-kv-name">{name}</span>
+      <span className="nx-kv-name">
+        {name}
+        {explain.button}
+      </span>
       <span className="nx-kv-value">{children}</span>
+      {explain.panel}
+      {bar}
       {detail && <span className="nx-kv-detail nx-mono">{detail}</span>}
     </div>
   );
 }
 
 /** A titled inset block inside a system card. */
-export function Tile({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+export function Tile({
+  title,
+  note,
+  hint,
+  children,
+}: {
+  title: string;
+  note?: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  const explain = useHint(hint, title);
   return (
     <div className="nx-tile">
-      <h3 className="nx-label">{title}</h3>
+      <h3 className="nx-label">
+        {title}
+        {explain.button}
+      </h3>
       {note && <span className="nx-sub nx-tile-note">{note}</span>}
+      {explain.panel}
       {children}
     </div>
   );

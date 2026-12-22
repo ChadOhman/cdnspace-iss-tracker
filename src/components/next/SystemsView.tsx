@@ -21,6 +21,7 @@ import {
 } from "@/lib/telemetry/status-codes";
 import {
   AIR_SCALE,
+  BAR_SCALE,
   airlockActivity,
   attitudeTone,
   chamberState,
@@ -38,7 +39,7 @@ import { ReadingsTable } from "./ReadingsTable";
 import { AttitudeCard, CommsCard } from "./AttitudeCommsCards";
 import { PowerCard, ThermalCard } from "./PowerThermalCards";
 import { ComputersCard, RoboticsCard, RussianCard } from "./StationCards";
-import { CardHeading, Row, StatePill, TONE_WORD, Waiting } from "./SystemsParts";
+import { Bar, CardHeading, Row, StatePill, TONE_WORD, useHint, Waiting } from "./SystemsParts";
 
 interface SystemsViewProps {
   telemetry: ISSTelemetry | null;
@@ -291,10 +292,10 @@ function AirAndWater({ telemetry }: { telemetry: ISSTelemetry }) {
 
         <h3 className="nx-h3">{t("sys.labVacuum")}</h3>
         <div className="nx-valves">
-          <Row name={t("sys.vrs")}>
+          <Row name={t("sys.vrs")} hint={t("sys.vrsHint")}>
             <StatePill state={decodeValve(telemetry.lab.vrsValvePosition)} />
           </Row>
-          <Row name={t("sys.ves")}>
+          <Row name={t("sys.ves")} hint={t("sys.vesHint")}>
             <StatePill state={decodeValve(telemetry.lab.vesValvePosition)} />
           </Row>
         </div>
@@ -426,6 +427,7 @@ function AirlockAndSuits({ telemetry }: { telemetry: ISSTelemetry }) {
   const { pressure } = useUnits();
   const a = telemetry.airlock;
   const activity = airlockActivity(telemetry);
+  const aboutChargers = useHint(t("sys.chargersHint"), t("sys.chargers"));
 
   const happening = [
     activity.depressurized && t("sys.actDepress"),
@@ -463,9 +465,24 @@ function AirlockAndSuits({ telemetry }: { telemetry: ISSTelemetry }) {
 
         <div className="nx-tile">
           <h3 className="nx-label">{t("sys.gasSupply")}</h3>
-          <Supply name={t("sys.o2High")} tank={psi(a.o2HighTank)} valve={decodeValve(a.hiO2ValvePosition)} />
-          <Supply name={t("sys.o2Low")} tank={psi(a.o2LowTank)} valve={decodeValve(a.loO2ValvePosition)} />
-          <Supply name={t("sys.n2")} tank={psi(a.n2Tank)} valve={decodeValve(a.n2ValvePosition)} />
+          <Supply
+            name={t("sys.o2High")}
+            tank={psi(a.o2HighTank)}
+            percent={scalePercent(a.o2HighTank, BAR_SCALE.o2HighPsi)}
+            valve={decodeValve(a.hiO2ValvePosition)}
+          />
+          <Supply
+            name={t("sys.o2Low")}
+            tank={psi(a.o2LowTank)}
+            percent={scalePercent(a.o2LowTank, BAR_SCALE.o2LowPsi)}
+            valve={decodeValve(a.loO2ValvePosition)}
+          />
+          <Supply
+            name={t("sys.n2")}
+            tank={psi(a.n2Tank)}
+            percent={scalePercent(a.n2Tank, BAR_SCALE.n2Psi)}
+            valve={decodeValve(a.n2ValvePosition)}
+          />
         </div>
 
         <div className="nx-tile">
@@ -498,7 +515,11 @@ function AirlockAndSuits({ telemetry }: { telemetry: ISSTelemetry }) {
         </div>
 
         <div className="nx-tile">
-          <h3 className="nx-label">{t("sys.chargers")}</h3>
+          <h3 className="nx-label">
+            {t("sys.chargers")}
+            {aboutChargers.button}
+          </h3>
+          {aboutChargers.panel}
           {telemetry.emuBatteries.active ? (
             telemetry.emuBatteries.bcas.map((bca, i) => <Charger key={i} n={i + 1} bca={bca} />)
           ) : (
@@ -506,6 +527,7 @@ function AirlockAndSuits({ telemetry }: { telemetry: ISSTelemetry }) {
           )}
         </div>
       </div>
+      <p className="nx-footnote">{t("sys.barNote")}</p>
     </>
   );
 }
@@ -527,6 +549,7 @@ function Chamber({ name, mmhg }: { name: string; mmhg: number }) {
       <span className="nx-kv-value">
         <StatePill state={{ label: t(`sys.${state}`), tone: CHAMBER_TONE[state] }} />
       </span>
+      <Bar percent={scalePercent(mmhg, BAR_SCALE.chamberMmhg)} tone={CHAMBER_TONE[state]} />
       <span className="nx-kv-detail nx-mono">
         {mmhg.toFixed(0)} mmHg · {converted.value.toFixed(1)} {converted.unit}
       </span>
@@ -534,12 +557,13 @@ function Chamber({ name, mmhg }: { name: string; mmhg: number }) {
   );
 }
 
-function Supply({ name, tank, valve }: { name: string; tank: string; valve: DecodedState }) {
+function Supply({ name, tank, percent, valve }: { name: string; tank: string; percent: number; valve: DecodedState }) {
   const { t } = useLocale();
   return (
     <div className="nx-kv">
       <span className="nx-kv-name">{name}</span>
       <span className="nx-kv-value nx-mono">{tank}</span>
+      <Bar percent={percent} />
       <span className="nx-kv-detail">
         {t("sys.valve")}: <StatePill state={valve} />
       </span>

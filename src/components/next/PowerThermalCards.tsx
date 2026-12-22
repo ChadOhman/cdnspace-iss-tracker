@@ -4,8 +4,8 @@ import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { ISSTelemetry } from "@/lib/types";
 import { decodeCcaa, decodeJointMode } from "@/lib/telemetry/status-codes";
-import { coolantTone } from "@/lib/systems-summary";
-import { Num, Row, StatePill, SystemCard, Tile } from "./SystemsParts";
+import { BAR_SCALE, coolantTone, scalePercent } from "@/lib/systems-summary";
+import { Bar, Num, Row, StatePill, SystemCard, Tile, useHint } from "./SystemsParts";
 
 // ─── Power ───────────────────────────────────────────────────────────────────
 
@@ -71,15 +71,19 @@ export function PowerCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
                 note={t(wing.side === "port" ? "sys.portSide" : "sys.starboardSide")}
               >
                 {wing.channels.map(([volts, amps], i) => (
-                  <Row key={i} name={`${t("sys.channel")} ${i + 1}`}>
+                  <Row
+                    key={i}
+                    name={`${t("sys.channel")} ${i + 1}`}
+                    bar={<Bar percent={scalePercent(volts, BAR_SCALE.arrayVolts)} />}
+                  >
                     <Num value={volts.toFixed(1)} unit="V" /> <span className="nx-dim">·</span>{" "}
                     <Num value={amps.toFixed(1)} unit="A" />
                   </Row>
                 ))}
-                <Row name={t("sys.arrayRotation")}>
+                <Row name={t("sys.arrayRotation")} hint={t("sys.arrayRotationHint")}>
                   <Num value={`${wing.rotation.toFixed(1)}°`} />
                 </Row>
-                <Row name={t("sys.sunAngle")}>
+                <Row name={t("sys.sunAngle")} hint={t("sys.sunAngleHint")}>
                   <Num value={`${wing.incidence.toFixed(1)}°`} />
                 </Row>
               </Tile>
@@ -99,7 +103,9 @@ export function PowerCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
               </Row>
             </Tile>
           </div>
-          <p className="nx-footnote">{t("sys.powerNote")}</p>
+          <p className="nx-footnote">
+            {t("sys.powerNote")} {t("sys.voltageBarNote")}
+          </p>
         </>
       )}
     </SystemCard>
@@ -137,9 +143,19 @@ export function ThermalCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
             <Tile title="Destiny" note={t("sys.usLab")}>
               <Row name={t("sys.cabinTemp")}>{temp(telemetry.moduleTemps.uslabCabin)}</Row>
               <Row name={t("sys.cabinAirTemp")}>{temp(telemetry.moduleTemps.uslabCabinAir)}</Row>
-              <Row name={t("sys.avionics")}>{temp(telemetry.moduleTemps.uslabAvionics)}</Row>
-              <Coolant name={t("sys.coolantLow")} percent={telemetry.moduleTemps.destinyLtlPercent} />
-              <Coolant name={t("sys.coolantMid")} percent={telemetry.moduleTemps.destinyMtlPercent} />
+              <Row name={t("sys.avionics")} hint={t("sys.avionicsHint")}>
+                {temp(telemetry.moduleTemps.uslabAvionics)}
+              </Row>
+              <Coolant
+                name={t("sys.coolantLow")}
+                hint={t("sys.coolantLowHint")}
+                percent={telemetry.moduleTemps.destinyLtlPercent}
+              />
+              <Coolant
+                name={t("sys.coolantMid")}
+                hint={t("sys.coolantMidHint")}
+                percent={telemetry.moduleTemps.destinyMtlPercent}
+              />
               <Row name={`${t("sys.airConditioner")} 1`}>
                 <StatePill state={decodeCcaa(telemetry.moduleTemps.uslabCcaa1)} />
               </Row>
@@ -150,9 +166,15 @@ export function ThermalCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
 
             <Tile title="Harmony" note="Node 2">
               <Row name={t("sys.cabinTemp")}>{temp(telemetry.moduleTemps.node2Cabin)}</Row>
-              <Row name={t("sys.avionics")}>{temp(telemetry.moduleTemps.node2Avionics)}</Row>
-              <Row name={t("sys.coolantLowTemp")}>{temp(telemetry.moduleTemps.node2LtlCoolant)}</Row>
-              <Row name={t("sys.coolantMidTemp")}>{temp(telemetry.moduleTemps.node2MtlCoolant)}</Row>
+              <Row name={t("sys.avionics")} hint={t("sys.avionicsHint")}>
+                {temp(telemetry.moduleTemps.node2Avionics)}
+              </Row>
+              <Row name={t("sys.coolantLowTemp")} hint={t("sys.coolantLowHint")}>
+                {temp(telemetry.moduleTemps.node2LtlCoolant)}
+              </Row>
+              <Row name={t("sys.coolantMidTemp")} hint={t("sys.coolantMidHint")}>
+                {temp(telemetry.moduleTemps.node2MtlCoolant)}
+              </Row>
               <Row name={t("sys.airConditioner")}>
                 <StatePill state={decodeCcaa(telemetry.moduleTemps.node2Ccaa)} />
               </Row>
@@ -160,9 +182,15 @@ export function ThermalCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
 
             <Tile title="Tranquility" note="Node 3">
               <Row name={t("sys.cabinTemp")}>{temp(telemetry.moduleTemps.node3Cabin)}</Row>
-              <Row name={t("sys.avionics")}>{temp(telemetry.moduleTemps.node3Avionics)}</Row>
-              <Row name={t("sys.coolantLowTemp")}>{temp(telemetry.moduleTemps.node3LtlCoolant)}</Row>
-              <Row name={t("sys.coolantMidTemp")}>{temp(telemetry.moduleTemps.node3MtlCoolant)}</Row>
+              <Row name={t("sys.avionics")} hint={t("sys.avionicsHint")}>
+                {temp(telemetry.moduleTemps.node3Avionics)}
+              </Row>
+              <Row name={t("sys.coolantLowTemp")} hint={t("sys.coolantLowHint")}>
+                {temp(telemetry.moduleTemps.node3LtlCoolant)}
+              </Row>
+              <Row name={t("sys.coolantMidTemp")} hint={t("sys.coolantMidHint")}>
+                {temp(telemetry.moduleTemps.node3MtlCoolant)}
+              </Row>
               <Row name={t("sys.airConditioner")}>
                 <StatePill state={decodeCcaa(telemetry.moduleTemps.node3Ccaa)} />
               </Row>
@@ -222,21 +250,24 @@ export function ThermalCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
   );
 }
 
-function Coolant({ name, percent }: { name: string; percent: number }) {
+function Coolant({ name, hint, percent }: { name: string; hint: string; percent: number }) {
   const { t } = useLocale();
+  const explain = useHint(hint, name);
   const pct = Math.max(0, Math.min(100, percent));
   const tone = coolantTone(pct);
   const word = tone === "bad" ? t("sys.toneBad") : tone === "warn" ? t("sys.toneWarn") : null;
   return (
     <div className="nx-kv">
-      <span className="nx-kv-name">{name}</span>
+      <span className="nx-kv-name">
+        {name}
+        {explain.button}
+      </span>
       <span className="nx-kv-value">
         <Num value={percent.toFixed(1)} unit="%" />
         {word && <span className="nx-sr"> ({word})</span>}
       </span>
-      <span className={`nx-fill nx-kv-bar nx-tone-${tone}`} aria-hidden="true">
-        <span style={{ width: `${pct}%` }} />
-      </span>
+      {explain.panel}
+      <Bar percent={pct} tone={tone} />
     </div>
   );
 }

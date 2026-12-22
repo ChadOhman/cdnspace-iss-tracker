@@ -6,7 +6,7 @@ import { useUnits } from "@/context/UnitsContext";
 import type { ISSTelemetry } from "@/lib/types";
 import { isSourceMissing, judgeGnc } from "@/lib/telemetry/status-codes";
 import { momentumPercent, momentumTone } from "@/lib/systems-summary";
-import { Num, OnOff, Row, StatePill, SystemCard, Tile, TONE_WORD } from "./SystemsParts";
+import { Bar, Num, OnOff, Row, StatePill, SystemCard, Tile, TONE_WORD } from "./SystemsParts";
 
 // ─── Attitude ────────────────────────────────────────────────────────────────
 
@@ -139,9 +139,7 @@ function Momentum({ telemetry }: { telemetry: ISSTelemetry }) {
           <Num value={percent.toFixed(1)} unit="%" />
           {word && <span className="nx-sr"> ({t(word)})</span>}
         </span>
-        <span className={`nx-fill nx-kv-bar nx-tone-${tone}`} aria-hidden="true">
-          <span style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
-        </span>
+        <Bar percent={percent} tone={tone} />
         <span className="nx-kv-detail nx-mono">
           {a.momentumSaturation.toFixed(0)} / {a.momentumCapacity > 0 ? a.momentumCapacity.toFixed(0) : "—"} Nms
         </span>
@@ -174,12 +172,14 @@ export function CommsCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
           <Tile title={t("sys.sBand")} note={t("sys.sBandNote")}>
             <Row
               name={`${t("sys.antenna")} 1`}
+              hint={t("sys.antenna1Hint")}
               detail={`${t("sys.onTruss").replace("{name}", "S1")} · ${t("sys.azimuth")} ${telemetry.comms.sband1Azimuth.toFixed(1)}° · ${t("sys.elevation")} ${telemetry.comms.sband1Elevation.toFixed(1)}°`}
             >
               <OnOff on={telemetry.comms.sband1On} />
             </Row>
             <Row
               name={`${t("sys.antenna")} 2`}
+              hint={t("sys.antenna2Hint")}
               detail={`${t("sys.onTruss").replace("{name}", "P1")} · ${t("sys.azimuth")} ${telemetry.comms.sband2Azimuth.toFixed(1)}° · ${t("sys.elevation")} ${telemetry.comms.sband2Elevation.toFixed(1)}°`}
             >
               <OnOff on={telemetry.comms.sband2On} />
@@ -189,7 +189,7 @@ export function CommsCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
             </Row>
           </Tile>
 
-          <Tile title={t("sys.kuBand")} note={t("sys.kuBandNote")}>
+          <Tile title={t("sys.kuBand")} note={t("sys.kuBandNote")} hint={t("sys.kuBandHint")}>
             <Row name={t("sys.transmit")}>
               <OnOff on={telemetry.comms.kuTransmitOn} />
             </Row>
@@ -227,13 +227,13 @@ export function CommsCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
             <Row name={`${t("sys.uhf")} 2`}>
               <OnOff on={isOn(telemetry.comms.uhf2Power)} />
             </Row>
-            <Row name={`${t("sys.audioController")} 1`}>
+            <Row name={`${t("sys.audioController")} 1`} hint={t("sys.audioControllerHint")}>
               <OnOff on={telemetry.comms.iac1 === "active"} onLabel={t("sys.active")} offLabel={t("sys.backup")} />
             </Row>
-            <Row name={`${t("sys.audioController")} 2`}>
+            <Row name={`${t("sys.audioController")} 2`} hint={t("sys.audioControllerHint")}>
               <OnOff on={telemetry.comms.iac2 === "active"} onLabel={t("sys.active")} offLabel={t("sys.backup")} />
             </Row>
-            <Row name={t("sys.frameSync")}>
+            <Row name={t("sys.frameSync")} hint={t("sys.frameSyncHint")}>
               <OnOff
                 on={telemetry.comms.frameSyncLock}
                 onLabel={t("sys.locked")}
