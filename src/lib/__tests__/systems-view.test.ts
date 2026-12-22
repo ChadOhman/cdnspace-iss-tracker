@@ -26,8 +26,11 @@ import {
   UPA_STATUS,
   WPA_STATUS,
 } from "@/lib/telemetry/status-codes";
+import { TRANSLATIONS, type Locale } from "@/lib/i18n";
 import {
   AIR_SCALE,
+  BAR_SCALE,
+  RS_PORT_LABEL,
   airlockActivity,
   attitudeTone,
   chamberState,
@@ -307,5 +310,77 @@ describe("the trouble sample", () => {
     expect(co2Tone(quiet.eclss.co2Mmhg)).toBe("ok");
     expect(isSourceMissing(quiet.attitude.navSource)).toBe(false);
     expect(quiet.comms.frameSyncLock).toBe(true);
+  });
+});
+
+describe("bars beside a reading", () => {
+  const quiet = deriveTelemetry(sampleChannels("quiet", 0));
+  const spacewalk = deriveTelemetry(sampleChannels("spacewalk", 0));
+
+  it("places each airlock tank on its own scale", () => {
+    expect(scalePercent(quiet.airlock.o2HighTank, BAR_SCALE.o2HighPsi)).toBeCloseTo((2389 / 14000) * 100);
+    expect(scalePercent(quiet.airlock.o2LowTank, BAR_SCALE.o2LowPsi)).toBeCloseTo((861 / 5000) * 100);
+    expect(scalePercent(quiet.airlock.n2Tank, BAR_SCALE.n2Psi)).toBeCloseTo((2103 / 10000) * 100);
+  });
+
+  it("shows a chamber emptying as a shorter bar", () => {
+    const full = scalePercent(quiet.airlock.crewLockPressureMmhg, BAR_SCALE.chamberMmhg);
+    const partial = scalePercent(spacewalk.airlock.crewLockPressureMmhg, BAR_SCALE.chamberMmhg);
+    expect(full).toBeCloseTo((758.4 / 800) * 100);
+    expect(partial).toBeCloseTo((412 / 800) * 100);
+    expect(partial).toBeLessThan(full);
+  });
+
+  it("keeps a solar channel's bar inside its track", () => {
+    // 160.4 V is just over the scale: the bar is full, not wider than its track.
+    expect(scalePercent(quiet.solarArrays.p4.voltage2B, BAR_SCALE.arrayVolts)).toBe(100);
+    expect(scalePercent(0, BAR_SCALE.arrayVolts)).toBe(0);
+    expect(scalePercent(-5, BAR_SCALE.arrayVolts)).toBe(0);
+    expect(scalePercent(Number.NaN, BAR_SCALE.arrayVolts)).toBe(0);
+  });
+});
+
+describe("explanations behind the ? buttons", () => {
+  const locales: Locale[] = ["en", "fr"];
+  const section = (locale: Locale, name: string) =>
+    (TRANSLATIONS[locale] as Record<string, Record<string, string>>)[name];
+  const hintKeys = (locale: Locale) => Object.keys(section(locale, "sys")).filter((key) => key.endsWith("Hint")).sort();
+
+  it("has the same explanations in both languages", () => {
+    expect(hintKeys("en").length).toBeGreaterThanOrEqual(24);
+    expect(hintKeys("fr")).toEqual(hintKeys("en"));
+  });
+
+  it("writes each one as a full sentence, without an em dash", () => {
+    for (const locale of locales) {
+      const texts = [...hintKeys(locale).map((key) => section(locale, "sys")[key]), section(locale, "next").betaHint];
+      for (const text of texts) {
+        expect(text.length).toBeGreaterThan(40);
+        expect(text.endsWith(".")).toBe(true);
+        expect(text).not.toContain("\u2014");
+      }
+    }
+  });
+
+  it("explains every Russian docking port the telemetry reports", () => {
+    const ports = russianSegment(deriveTelemetry(sampleChannels("quiet", 0))).ports;
+    expect(ports).toHaveLength(7);
+    for (const port of ports) {
+      const label = RS_PORT_LABEL[port.key];
+      expect(label).toMatch(/^sys\./);
+      const key = label.replace("sys.", "");
+      for (const locale of locales) {
+        expect(section(locale, "sys")[key]).toBeTruthy();
+        expect(section(locale, "sys")[`${key}Hint`]).toBeTruthy();
+      }
+    }
+  });
+
+  it("has the words the hint button and the bar notes need", () => {
+    for (const locale of locales) {
+      for (const key of ["hintAbout", "barNote", "voltageBarNote"]) {
+        expect(section(locale, "sys")[key]).toBeTruthy();
+      }
+    }
   });
 });

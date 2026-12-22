@@ -11,7 +11,7 @@ import {
   decodeRsDynamicMode,
   decodeRsStationMode,
 } from "@/lib/telemetry/status-codes";
-import { computerHealth, computersByGroup, russianSegment } from "@/lib/systems-summary";
+import { computerHealth, computersByGroup, RS_PORT_LABEL, russianSegment } from "@/lib/systems-summary";
 import { Num, OnOff, Row, StatePill, SystemCard, Tile } from "./SystemsParts";
 
 // ─── Canadarm2 ───────────────────────────────────────────────────────────────
@@ -24,13 +24,17 @@ export function RoboticsCard({ telemetry }: { telemetry: ISSTelemetry | null }) 
       {telemetry && (
         <div className="nx-sysgrid">
           <Tile title={t("sys.arm")}>
-            <Row name={t("sys.armBase")}>{decodeArmBase(telemetry.robotics.ssrms.baseLocation)}</Row>
-            <Row name={t("sys.armAnchoredEnd")}>{decodeArmEnd(telemetry.robotics.ssrms.operatingBase)}</Row>
-            <Row name={t("sys.armFreeEnd")}>
+            <Row name={t("sys.armBase")} hint={t("sys.armBaseHint")}>
+              {decodeArmBase(telemetry.robotics.ssrms.baseLocation)}
+            </Row>
+            <Row name={t("sys.armAnchoredEnd")} hint={t("sys.armAnchoredEndHint")}>
+              {decodeArmEnd(telemetry.robotics.ssrms.operatingBase)}
+            </Row>
+            <Row name={t("sys.armFreeEnd")} hint={t("sys.armFreeEndHint")}>
               <StatePill state={decodeArmTip(telemetry.robotics.ssrms.tipLeeStatus)} />
             </Row>
             {telemetry.robotics.mtPosition > 0 && (
-              <Row name={t("sys.transporter")} detail={t("sys.transporterNote")}>
+              <Row name={t("sys.transporter")} detail={t("sys.transporterNote")} hint={t("sys.transporterHint")}>
                 <Num value={telemetry.robotics.mtPosition.toFixed(0)} />
               </Row>
             )}
@@ -60,16 +64,6 @@ export function RoboticsCard({ telemetry }: { telemetry: ISSTelemetry | null }) 
 }
 
 // ─── Russian segment ─────────────────────────────────────────────────────────
-
-const PORT_NAME: Record<string, string> = {
-  smForward: "sys.portSmForward",
-  smAft: "sys.portSmAft",
-  smNadir: "sys.portSmNadir",
-  fgbNadir: "sys.portFgbNadir",
-  smNadirUdm: "sys.portUdm",
-  mrm1: "sys.portMrm1",
-  mrm2: "sys.portMrm2",
-};
 
 export function RussianCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
   const { t } = useLocale();
@@ -115,7 +109,7 @@ export function RussianCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
 
           <Tile title={t("sys.dockingPorts")} note={t("sys.dockingPortsNote")}>
             {rs.ports.map((port) => (
-              <Row key={port.key} name={t(PORT_NAME[port.key])}>
+              <Row key={port.key} name={t(RS_PORT_LABEL[port.key])} hint={t(`${RS_PORT_LABEL[port.key]}Hint`)}>
                 <OnOff on={port.docked} onLabel={t("sys.docked")} offLabel={t("sys.empty")} />
               </Row>
             ))}

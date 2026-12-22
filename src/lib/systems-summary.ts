@@ -40,6 +40,35 @@ export const AIR_SCALE = {
   total: [650, 800] as const,
 };
 
+/**
+ * Full-scale values for the bars drawn beside a reading. They are drawing
+ * scales carried over from the classic dashboard, chosen so that a change is
+ * easy to see. They are not tank capacities or NASA limits.
+ */
+export const BAR_SCALE = {
+  /** High-pressure oxygen tank, psi */
+  o2HighPsi: [0, 14000],
+  /** Low-pressure oxygen tank, psi */
+  o2LowPsi: [0, 5000],
+  /** Nitrogen tank, psi */
+  n2Psi: [0, 10000],
+  /** Airlock chamber, mmHg. Sea-level pressure is about 760. */
+  chamberMmhg: [0, 800],
+  /** One solar array power channel, volts */
+  arrayVolts: [0, 160],
+} as const satisfies Record<string, readonly [number, number]>;
+
+/** The label of each Russian docking port. Its explanation is the same key with "Hint" added. */
+export const RS_PORT_LABEL: Record<string, string> = {
+  smForward: "sys.portSmForward",
+  smAft: "sys.portSmAft",
+  smNadir: "sys.portSmNadir",
+  fgbNadir: "sys.portFgbNadir",
+  smNadirUdm: "sys.portUdm",
+  mrm1: "sys.portMrm1",
+  mrm2: "sys.portMrm2",
+};
+
 /** Position of `value` along [min, max] as 0–100, clamped. */
 export function scalePercent(value: number, [min, max]: readonly [number, number]): number {
   if (!Number.isFinite(value) || max <= min) return 0;
