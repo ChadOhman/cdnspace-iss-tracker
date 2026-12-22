@@ -1,7 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ISSEvent, ISSTelemetry, PassPrediction } from "@/lib/types";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import type { ISSEvent, ISSTelemetry, OrbitalState, PassPrediction } from "@/lib/types";
+import { appendTrailPoint, type TrailPoint } from "@/lib/ground-trail";
+import {
+  DEFAULT_MIN_ELEV,
+  passesUrl,
+  readStoredMinElev,
+  subscribeMinElev,
+  type MinElev,
+} from "@/lib/pass-settings";
 
 function subscribeToHash(onChange: () => void): () => void {
   window.addEventListener("hashchange", onChange);
@@ -27,11 +35,13 @@ export function useSampleTelemetry(): ISSTelemetry | null {
   useEffect(() => {
     if (process.env.NODE_ENV === "development") {
       const scenario = new URLSearchParams(window.location.search).get("sample");
-      if (scenario !== "quiet" && scenario !== "spacewalk" && scenario !== "arrival") return;
+      if (!scenario) return;
       let cancelled = false;
       Promise.all([import("./sample-telemetry"), import("@/lib/telemetry/lightstreamer-client")]).then(
         ([fixture, client]) => {
-          if (!cancelled) setSample(client.deriveTelemetry(fixture.sampleChannels(scenario)));
+          if (!cancelled && fixture.isSampleScenario(scenario)) {
+            setSample(client.deriveTelemetry(fixture.sampleChannels(scenario)));
+          }
         }
       );
       return () => {
@@ -55,11 +65,15 @@ export type PassStatus = "idle" | "locating" | "denied" | "error" | "ready";
  * weeks. A refresh that fails keeps the passes already shown.
  */
 export function useNextPasses(
-  options: { fixed?: { lat: number; lon: number } | null; refreshMs?: number } = {}
+  options: { fixed?: { lat: number; lon: number } | null; refreshMs?: number; minElev?: number } = {}
 ): { status: PassStatus; passes: PassPrediction[]; locate: () => void } {
   const fixedLat = options.fixed?.lat ?? null;
   const fixedLon = options.fixed?.lon ?? null;
   const refreshMs = options.refreshMs ?? 0;
+  // The lowest peak a pass may have and still be listed. Left to the server when not given.
+  const minElev = options.minElev ?? null;
+  // Read when a request is made, so changing it does not ask for the location again.
+  const minElevRef = useRef(minElev);
   const [state, setState] = useState<{ status: PassStatus; passes: PassPrediction[] }>({
     status: "idle",
     passes: [],
@@ -70,7 +84,7 @@ export function useNextPasses(
   const load = useCallback(async (lat: string, lon: string, refresh = false) => {
     coordsRef.current = { lat, lon };
     try {
-      const res = await fetch(`/api/passes?lat=${lat}&lon=${lon}`);
+      const res = await fetch(passesUrl(lat, lon, minElevRef.current));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: unknown = await res.json();
       setState({ status: "ready", passes: Array.isArray(data) ? (data as PassPrediction[]) : [] });
@@ -78,6 +92,14 @@ export function useNextPasses(
       if (!refresh) setState({ status: "error", passes: [] });
     }
   }, []);
+
+  // The setting changed: list the passes again for the same place, if there is one yet.
+  useEffect(() => {
+    if (minElevRef.current === minElev) return;
+    minElevRef.current = minElev;
+    const coords = coordsRef.current;
+    if (coords) void load(coords.lat, coords.lon, true);
+  }, [minElev, load]);
 
   const locate = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -190,4 +212,27 @@ export function useStationEvents(): StationEvents {
   }, []);
 
   return state;
+}
+
+/**
+ * The visitor's minimum pass elevation, as the pass list on the Sky view saves
+ * it. It follows a change made on this page or in another tab.
+ */
+export function useStoredMinElev(): MinElev {
+  return useSyncExternalStore(subscribeMinElev, readStoredMinElev, () => DEFAULT_MIN_ELEV);
+}
+
+/**
+ * The station's trail over the ground, kept for as long as the page is open.
+ * Each map draws it, so the line does not start again when a map is taken off
+ * the page and put back, and it keeps growing while no map is shown.
+ */
+export function useGroundTrail(orbital: OrbitalState | null): RefObject<TrailPoint[]> {
+  const trailRef = useRef<TrailPoint[]>([]);
+  const lat = orbital?.lat ?? null;
+  const lon = orbital?.lon ?? null;
+  useEffect(() => {
+    if (lat !== null && lon !== null) appendTrailPoint(trailRef.current, [lat, lon]);
+  }, [lat, lon]);
+  return trailRef;
 }

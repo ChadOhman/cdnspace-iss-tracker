@@ -59,3 +59,17 @@ export function isPositionJump(from: [number, number], to: [number, number]): bo
   const degrees = (2 * Math.asin(Math.min(1, Math.sqrt(h)))) / rad;
   return degrees > JUMP_DEGREES;
 }
+
+/**
+ * What the Upcoming list is given. `undefined` when not replaying, so the
+ * list reads today's feed. During replay it is the events archived as of the
+ * replay time, and `null` when nothing is archived for that time.
+ */
+export function replayUpcomingEvents(
+  replaying: boolean,
+  snapshot: { upcomingEvents?: ISSEvent[] | null } | null | undefined
+): ISSEvent[] | null | undefined {
+  if (!replaying) return undefined;
+  if (!snapshot) return null;
+  return snapshot.upcomingEvents ?? [];
+}

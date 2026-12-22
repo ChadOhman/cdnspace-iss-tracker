@@ -4,11 +4,17 @@ import Sparkline from "@/components/shared/Sparkline";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { ISSTelemetry } from "@/lib/types";
-import { judgeGnc } from "@/lib/telemetry/status-codes";
+import { isSourceMissing, judgeGnc } from "@/lib/telemetry/status-codes";
 import { momentumPercent, momentumTone } from "@/lib/systems-summary";
 import { Num, OnOff, Row, StatePill, SystemCard, Tile, TONE_WORD } from "./SystemsParts";
 
 // ─── Attitude ────────────────────────────────────────────────────────────────
+
+/** Where a guidance input comes from. Having none is worth noticing; a named source is not judged. */
+function Source({ value }: { value: string }) {
+  if (isSourceMissing(value)) return <StatePill state={{ label: value, tone: "warn" }} />;
+  return <>{value || "—"}</>;
+}
 
 export function AttitudeCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
   const { t } = useLocale();
@@ -55,9 +61,15 @@ export function AttitudeCard({ telemetry }: { telemetry: ISSTelemetry | null }) 
                 <StatePill state={judgeGnc(telemetry.attitude.controlType)} />
               </Row>
               <Row name={t("sys.refFrame")}>{telemetry.attitude.refFrame || "—"}</Row>
-              <Row name={t("sys.navSource")}>{telemetry.attitude.navSource || "—"}</Row>
-              <Row name={t("sys.rateSource")}>{telemetry.attitude.rateSource || "—"}</Row>
-              <Row name={t("sys.positionSource")}>{telemetry.attitude.stateVectorSource || "—"}</Row>
+              <Row name={t("sys.navSource")}>
+                <Source value={telemetry.attitude.navSource} />
+              </Row>
+              <Row name={t("sys.rateSource")}>
+                <Source value={telemetry.attitude.rateSource} />
+              </Row>
+              <Row name={t("sys.positionSource")}>
+                <Source value={telemetry.attitude.stateVectorSource} />
+              </Row>
               <Row name={t("sys.maneuver")}>
                 <StatePill
                   state={
@@ -222,7 +234,12 @@ export function CommsCard({ telemetry }: { telemetry: ISSTelemetry | null }) {
               <OnOff on={telemetry.comms.iac2 === "active"} onLabel={t("sys.active")} offLabel={t("sys.backup")} />
             </Row>
             <Row name={t("sys.frameSync")}>
-              <OnOff on={telemetry.comms.frameSyncLock} onLabel={t("sys.locked")} offLabel={t("sys.unlocked")} />
+              <OnOff
+                on={telemetry.comms.frameSyncLock}
+                onLabel={t("sys.locked")}
+                offLabel={t("sys.unlocked")}
+                offTone="warn"
+              />
             </Row>
             <span className="nx-sub nx-tile-note">{t("sys.voiceRadioNote")}</span>
           </Tile>

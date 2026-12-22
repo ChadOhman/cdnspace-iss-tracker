@@ -1,5 +1,5 @@
 import { describe, it, expect } from "@jest/globals";
-import { eventAsOf, isPositionJump, secondsToSunlightChange } from "@/lib/replay-view";
+import { eventAsOf, isPositionJump, replayUpcomingEvents, secondsToSunlightChange } from "@/lib/replay-view";
 import type { ISSEvent } from "@/lib/types";
 
 const HOUR = 3_600_000;
@@ -96,5 +96,29 @@ describe("isPositionJump", () => {
   it("flags a jump to another part of the orbit", () => {
     expect(isPositionJump([48.8, 4.3], [-51.6, -176.6])).toBe(true);
     expect(isPositionJump([0, 0], [0, 45])).toBe(true);
+  });
+});
+
+describe("replayUpcomingEvents", () => {
+  const archived = [event({ id: "a" }), event({ id: "b" })];
+
+  it("is undefined when not replaying, so the list reads today's feed", () => {
+    expect(replayUpcomingEvents(false, null)).toBeUndefined();
+    // Even with an old snapshot still in hand.
+    expect(replayUpcomingEvents(false, { upcomingEvents: archived })).toBeUndefined();
+  });
+
+  it("is the archived events while replaying", () => {
+    expect(replayUpcomingEvents(true, { upcomingEvents: archived })).toBe(archived);
+  });
+
+  it("is an empty list when the snapshot recorded no events", () => {
+    expect(replayUpcomingEvents(true, { upcomingEvents: null })).toEqual([]);
+    expect(replayUpcomingEvents(true, {})).toEqual([]);
+  });
+
+  it("is null when nothing is archived for the replay time", () => {
+    expect(replayUpcomingEvents(true, null)).toBeNull();
+    expect(replayUpcomingEvents(true, undefined)).toBeNull();
   });
 });

@@ -125,7 +125,9 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
   const { temperature } = useUnits();
 
   const relays = orbital ? regionVisibility(orbital.lon, orbital.altitude).filter((r) => r.inView).length : null;
-  const comms = relays === null ? "—" : `${relays}/3 ${t("sys.relays")}`;
+  const comms = relays === null ? "—" : relays === 0 ? t("sys.relaysNone") : `${relays}/3 ${t("sys.relays")}`;
+  // With no relay satellite in view the station cannot reach the ground.
+  const commsTone: Tone = relays === 0 ? "bad" : "none";
 
   let items: Glance[];
   if (telemetry) {
@@ -162,7 +164,7 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
             : `${telemetry.attitude.cmgsOnline}/4 ${t("sys.gyros")}`,
         tone: attitudeTone(telemetry),
       },
-      { key: "comms", name: t("sys.comms"), value: comms, tone: "none" },
+      { key: "comms", name: t("sys.comms"), value: comms, tone: commsTone },
       {
         key: "computers",
         name: t("sys.computers"),
@@ -205,7 +207,7 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
       key,
       name: t(`sys.${key}`),
       value: key === "comms" ? comms : "—",
-      tone: "none" as Tone,
+      tone: key === "comms" ? commsTone : ("none" as Tone),
     }));
   }
 
@@ -263,6 +265,7 @@ function AirAndWater({ telemetry }: { telemetry: ISSTelemetry }) {
             node3={e.co2Mmhg}
             destiny={e.uslabCo2Mmhg}
             digits={2}
+            judge={co2Tone}
           />
           <AirRow name={t("sys.nitrogen")} symbol="N₂" scale={AIR_SCALE.n2} node3={e.n2Mmhg} destiny={e.uslabN2Mmhg} />
           <AirRow
@@ -329,9 +332,25 @@ interface AirRowProps {
   destiny?: number;
   digits?: number;
   extra?: string;
+  /** How a reading should be judged. A reading that needs attention is tinted and says so. */
+  judge?: (mmhg: number) => Tone;
 }
 
-function AirRow({ name, symbol, scale, band, node3, destiny, digits = 1, extra }: AirRowProps) {
+/** One reading of an air row, tinted when its level needs attention. */
+function AirReading({ value, digits, mark, second, tone }: { value: number; digits: number; mark: "a" | "b"; second?: boolean; tone: Tone }) {
+  const { t } = useLocale();
+  const flagged = tone === "warn" || tone === "bad";
+  const word = flagged ? TONE_WORD[tone] : null;
+  return (
+    <span className={`nx-air-reading${second ? " nx-air-second" : ""}${flagged ? ` nx-tone-${tone} nx-toned-text` : ""}`}>
+      <span className={`nx-meter-dot nx-meter-dot-${mark} nx-legend-mark`} aria-hidden="true" />
+      {value.toFixed(digits)}
+      {word && <span className="nx-sr"> ({t(word)})</span>}
+    </span>
+  );
+}
+
+function AirRow({ name, symbol, scale, band, node3, destiny, digits = 1, extra, judge }: AirRowProps) {
   const showDestiny = destiny !== undefined && destiny > 0;
   return (
     <div className="nx-air-row">
@@ -355,15 +374,9 @@ function AirRow({ name, symbol, scale, band, node3, destiny, digits = 1, extra }
         <span className="nx-meter-dot nx-meter-dot-a" style={{ left: `${scalePercent(node3, scale)}%` }} />
       </span>
       <span className="nx-air-values nx-mono">
-        <span className="nx-air-reading">
-          <span className="nx-meter-dot nx-meter-dot-a nx-legend-mark" aria-hidden="true" />
-          {node3.toFixed(digits)}
-        </span>
+        <AirReading value={node3} digits={digits} mark="a" tone={judge ? judge(node3) : "none"} />
         {showDestiny && (
-          <span className="nx-air-reading nx-air-second">
-            <span className="nx-meter-dot nx-meter-dot-b nx-legend-mark" aria-hidden="true" />
-            {destiny.toFixed(digits)}
-          </span>
+          <AirReading value={destiny} digits={digits} mark="b" second tone={judge ? judge(destiny) : "none"} />
         )}
         <small>mmHg</small>
         {extra && <small>· {extra}</small>}
@@ -537,6 +550,11 @@ function Supply({ name, tank, valve }: { name: string; tank: string; valve: Deco
 function Charger({ n, bca }: { n: number; bca: ISSTelemetry["emuBatteries"]["bcas"][number] }) {
   const { t } = useLocale();
   const summary = chargerSlots(bca.channels);
+  // A slot that has stopped or failed is named in words: the squares alone
+  // show nine different faults as the same red.
+  const problems = bca.channels
+    .map((slot, i) => ({ n: i + 1, state: decodeChargerSlot(slot) }))
+    .filter((p) => p.state.tone === "bad" || p.state.tone === "warn");
   return (
     <div className="nx-kv">
       <span className="nx-kv-name">
@@ -568,6 +586,12 @@ function Charger({ n, bca }: { n: number; bca: ISSTelemetry["emuBatteries"]["bca
         {summary.charging} {t("sys.charging")} · {summary.complete} {t("sys.complete")}
         {summary.faults > 0 ? ` · ${summary.faults} ${t(summary.faults === 1 ? "sys.fault" : "sys.faults")}` : ""}
       </span>
+      {problems.map((p) => (
+        <span key={p.n} className={`nx-kv-detail nx-tone-${p.state.tone} nx-toned-text`}>
+          {t("sys.slot")} {p.n}
+          {t("next.colon")} {p.state.label}
+        </span>
+      ))}
     </div>
   );
 }

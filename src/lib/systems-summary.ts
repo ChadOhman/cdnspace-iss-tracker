@@ -8,8 +8,11 @@
 
 import type { ISSTelemetry } from "@/lib/types";
 import {
+  decodeArmBase,
+  decodeArmTip,
   decodeChargerSlot,
   decodeProcessor,
+  decodePump,
   OGS_STATUS,
   UPA_STATUS,
   WPA_STATUS,
@@ -274,4 +277,29 @@ export function computersByGroup(
   const known: string[] = COMPUTER_GROUPS.filter((g) => buckets.has(g));
   const extra = [...buckets.keys()].filter((g) => !known.includes(g));
   return [...known, ...extra].map((group) => ({ group, items: buckets.get(group)! }));
+}
+
+/** The words the one-line system tiles show for readings NASA sends as codes. */
+export interface TileWords {
+  /** Where Canadarm2 is anchored */
+  armBase: string;
+  /** What the arm's free end is doing */
+  armFreeEnd: string;
+  /** The airlock's depressurization pump */
+  pump: string;
+  /** How full the gyroscopes are, 0 to 100 */
+  momentumPercent: number;
+}
+
+/**
+ * The tiles on the Overview and the wall display, decoded the same way as the
+ * Systems view, so a tile never shows a bare code such as "7".
+ */
+export function tileWords(telemetry: ISSTelemetry): TileWords {
+  return {
+    armBase: decodeArmBase(telemetry.robotics.ssrms.baseLocation),
+    armFreeEnd: decodeArmTip(telemetry.robotics.ssrms.tipLeeStatus).label,
+    pump: decodePump(telemetry.airlock.crewLockPump).label,
+    momentumPercent: momentumPercent(telemetry),
+  };
 }
