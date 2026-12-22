@@ -1,18 +1,34 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { type Locale, PAGE_LANGUAGE, TRANSLATIONS } from "@/lib/i18n";
+import { DEFAULT_LOCALE, readStoredLocale, storeLocale, subscribeLocale } from "@/lib/locale-store";
 
 interface LocaleContextValue {
   locale: Locale;
+  /** The reader's own choice. Saved in this browser for their next visit. */
   setLocale: (locale: Locale) => void;
+  /**
+   * A language for this page only, such as one given in its address. Not
+   * saved. `null` goes back to the reader's own choice.
+   */
+  setPageLocale: (locale: Locale | null) => void;
   t: (key: string) => string;
 }
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocale] = useState<Locale>("en");
+  // The saved choice. The server cannot see it, so the first render is in the
+  // default language and the page switches as soon as it is running.
+  const saved = useSyncExternalStore(subscribeLocale, readStoredLocale, () => DEFAULT_LOCALE);
+  const [pageLocale, setPageLocale] = useState<Locale | null>(null);
+  const locale = pageLocale ?? saved;
+
+  const setLocale = useCallback((next: Locale) => {
+    setPageLocale(null);
+    storeLocale(next);
+  }, []);
 
   // The server sends the page in English and says so on the document. When the
   // reader switches language the document has to follow: screen readers pick
@@ -29,7 +45,7 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <LocaleContext.Provider value={{ locale, setLocale, t }}>
+    <LocaleContext.Provider value={{ locale, setLocale, setPageLocale, t }}>
       {children}
     </LocaleContext.Provider>
   );
