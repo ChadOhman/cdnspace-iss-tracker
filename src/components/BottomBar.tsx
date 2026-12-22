@@ -21,7 +21,7 @@ const MAX_HISTORY_DAYS = 14;
 
 function BottomBarInner() {
   const { mode, setMode, playbackSpeed, setPlaybackSpeed, jumpTo } = useTime();
-  const { locale, setLocale } = useLocale();
+  const { locale, setLocale, t } = useLocale();
   const { units, setUnits } = useUnits();
   const { isEventMode } = useEvent();
   const pathname = usePathname();
@@ -332,6 +332,18 @@ function BottomBarInner() {
         >
           Feedback
         </a>
+        <Link
+          href="/privacy"
+          style={{
+            color: "var(--color-text-muted)",
+            fontSize: 10,
+            fontFamily: "inherit",
+            letterSpacing: "0.02em",
+            textDecoration: "none",
+          }}
+        >
+          {t("privacy.link")}
+        </Link>
         <span className="bottombar-branding" style={{ color: "var(--color-text-muted)", letterSpacing: "0.02em" }}>
           Created by{" "}
           <a
