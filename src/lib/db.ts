@@ -344,6 +344,26 @@ export async function archiveOrbitalState(
   );
 }
 
+/**
+ * Store one set of orbit elements. Does nothing if that exact set is already
+ * stored, so it is safe to call again after a restart.
+ */
+export async function archiveTle(
+  tle: { line1: string; line2: string },
+  fetchedAtMs: number,
+  epochMs: number
+): Promise<void> {
+  const db = getPool();
+  await db.execute(
+    `INSERT INTO tle_history (fetched_at, line1, line2, epoch)
+     SELECT ?, ?, ?, ? FROM DUAL
+     WHERE NOT EXISTS (
+       SELECT 1 FROM tle_history WHERE line1 = ? AND line2 = ?
+     )`,
+    [new Date(fetchedAtMs), tle.line1, tle.line2, new Date(epochMs), tle.line1, tle.line2]
+  );
+}
+
 export async function archiveSolar(solar: SolarActivity): Promise<void> {
   const db = getPool();
   await db.execute(
@@ -906,6 +926,9 @@ export async function getCurrentActiveEvent(): Promise<ISSEvent | null> {
 /**
  * Delete rows older than `retentionDays` from all time-series tables.
  * Returns the total number of rows deleted.
+ *
+ * tle_history is left out on purpose: it grows by a few short rows a day, and
+ * old orbit elements cannot be fetched again once they are gone.
  */
 export async function pruneOldData(retentionDays: number): Promise<number> {
   const db = getPool();

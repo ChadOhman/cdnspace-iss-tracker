@@ -13,6 +13,7 @@ import { initializeSchema } from "@/lib/db";
 import { TelemetryCache } from "@/lib/telemetry/cache";
 import { SseManager } from "@/lib/telemetry/sse-manager";
 import { pollTle, getCurrentTle } from "@/lib/pollers/tle-poller";
+import { createTleArchiver } from "@/lib/pollers/tle-archive";
 import { propagateFromTle } from "@/lib/pollers/sgp4-propagator";
 import { pollSolarActivity } from "@/lib/pollers/solar";
 import { pollSchedule } from "@/lib/pollers/schedule-poller";
@@ -22,6 +23,7 @@ import {
   archiveOrbitalState,
   archiveSolar,
   archiveTelemetryChannel,
+  archiveTle,
   pruneOldData,
   upsertEvent,
   upsertScheduledEvent,
@@ -220,14 +222,20 @@ export function ensurePollers() {
       console.error("[stream] MYSQL_URL:", process.env.MYSQL_URL ? "(set)" : "(not set, using default)");
     });
 
-  // 2. TLE poller: fetch immediately, then on interval
-  pollTle().catch((err) => {
-    console.error("[stream] Initial TLE poll failed:", err);
-  });
-  setInterval(() => {
-    pollTle().catch((err) => {
-      console.error("[stream] TLE poll failed:", err);
+  // 2. TLE poller: fetch immediately, then on interval. Each new element set
+  // is archived, so passes can later be worked out for a past time.
+  const archiveElements = createTleArchiver(archiveTle);
+  pollTle()
+    .then(archiveElements)
+    .catch((err) => {
+      console.error("[stream] Initial TLE poll failed:", err);
     });
+  setInterval(() => {
+    pollTle()
+      .then(archiveElements)
+      .catch((err) => {
+        console.error("[stream] TLE poll failed:", err);
+      });
   }, TLE_POLL_INTERVAL_MS);
 
   // 3. SGP4 tick: propagate position every second, archive every 10th tick.
