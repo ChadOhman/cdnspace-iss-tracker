@@ -7,13 +7,15 @@ import {
   useRef,
   useCallback,
   useMemo,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { DEFAULT_CLOCK, readStoredClock, storeClock, subscribeClock, type ClockFormat } from "@/lib/clock-store";
 import type { PlaybackSpeed } from "@/lib/types";
 import { createReplayClock, replayTimeMs, withMode, withSpeed, jumpedTo, type ReplayClock } from "@/lib/replay-clock";
 
 type TimeMode = "LIVE" | "SIM";
-export type ClockFormat = "utc" | "local";
+export type { ClockFormat };
 
 interface TimeContextValue {
   mode: TimeMode;
@@ -29,7 +31,13 @@ interface TimeContextValue {
   setPlaybackSpeed: (speed: PlaybackSpeed) => void;
   jumpTo: (time: Date) => void;
   clockFormat: ClockFormat;
+  /** The reader's own choice. Saved in this browser for their next visit. */
   setClockFormat: (fmt: ClockFormat) => void;
+  /**
+   * A clock for this page only, such as one given in its address. Not saved.
+   * `null` goes back to the reader's own choice.
+   */
+  setPageClockFormat: (fmt: ClockFormat | null) => void;
   /** Format a Date to a time string based on current clockFormat */
   formatTime: (date: Date) => string;
   /** Format a Date to a date+time string based on current clockFormat */
@@ -45,7 +53,15 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 export function TimeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<TimeMode>("LIVE");
   const [playbackSpeed, setPlaybackSpeedState] = useState<PlaybackSpeed>(1);
-  const [clockFormat, setClockFormat] = useState<ClockFormat>("utc");
+  // The saved choice. The server cannot see it, so the first render is in
+  // UTC and the page switches as soon as it is running.
+  const savedClock = useSyncExternalStore(subscribeClock, readStoredClock, () => DEFAULT_CLOCK);
+  const [pageClockFormat, setPageClockFormat] = useState<ClockFormat | null>(null);
+  const clockFormat = pageClockFormat ?? savedClock;
+  const setClockFormat = useCallback((fmt: ClockFormat) => {
+    setPageClockFormat(null);
+    storeClock(fmt);
+  }, []);
 
   // The replay clock lives in a ref and is worked out on demand from an anchor
   // (see replay-clock.ts). The previous version stored the time in state and
@@ -120,11 +136,12 @@ export function TimeProvider({ children }: { children: ReactNode }) {
       jumpTo,
       clockFormat,
       setClockFormat,
+      setPageClockFormat,
       formatTime,
       formatDateTime,
       clockLabel,
     }),
-    [mode, setMode, getCurrentTime, playbackSpeed, setPlaybackSpeed, jumpTo, clockFormat, formatTime, formatDateTime, clockLabel]
+    [mode, setMode, getCurrentTime, playbackSpeed, setPlaybackSpeed, jumpTo, clockFormat, setClockFormat, formatTime, formatDateTime, clockLabel]
   );
 
   return <TimeContext.Provider value={value}>{children}</TimeContext.Provider>;

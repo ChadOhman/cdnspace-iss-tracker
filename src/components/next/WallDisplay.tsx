@@ -125,7 +125,7 @@ export function WallDisplay() {
   const idle = useIdle();
 
   const { t, locale, setPageLocale } = useLocale();
-  const { mode, setMode, formatTime, clockFormat, setClockFormat, clockLabel } = useTime();
+  const { mode, setMode, formatTime, clockFormat, setClockFormat, setPageClockFormat, clockLabel } = useTime();
   const { distance, speed, setPageUnits } = useUnits();
   const { activeEvent: contextEvent } = useEvent();
   const now = useDashboardNow();
@@ -152,8 +152,12 @@ export function WallDisplay() {
     return () => setPageUnits(null);
   }, [config.units, setPageUnits]);
   useEffect(() => {
-    if (config.clock) setClockFormat(config.clock);
-  }, [config.clock, setClockFormat]);
+    if (!config.clock) return;
+    // For this screen only, as with the language. Pressing the clock on the
+    // screen is the reader's own choice and takes over from the address.
+    setPageClockFormat(config.clock);
+    return () => setPageClockFormat(null);
+  }, [config.clock, setPageClockFormat]);
   useEffect(() => {
     if (mode !== "LIVE") setMode("LIVE");
   }, [mode, setMode]);
