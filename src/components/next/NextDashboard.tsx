@@ -60,7 +60,7 @@ export function NextDashboard() {
   // The new layout scrolls the page itself, so there are no columns to restore.
   useBuildCheck([]);
   const { t, locale } = useLocale();
-  const { mode, formatTime, clockFormat, setClockFormat, clockLabel } = useTime();
+  const { mode, getCurrentTime, formatTime, formatDateTime, clockFormat, setClockFormat, clockLabel } = useTime();
   const { activeEvent: contextEvent } = useEvent();
   const { distance, speed } = useUnits();
   const now = useNow();
@@ -68,7 +68,7 @@ export function NextDashboard() {
   const view: View = isView(hash) ? hash : "overview";
 
   const liveStream = useTelemetryStream(mode === "LIVE");
-  const simSnapshot = useSimTelemetry();
+  const { snapshot: simSnapshot, unavailable: replayUnavailable } = useSimTelemetry();
   // In replay, archived data stands in for the live stream (same as the classic dashboard).
   const stream =
     mode === "SIM" && simSnapshot
@@ -98,7 +98,8 @@ export function NextDashboard() {
   const eventNext = now === null ? undefined : events.upcoming.find((e) => e.scheduledStart > now);
 
   let feed: { dot: string; label: string };
-  if (mode === "SIM") feed = { dot: "nx-dot-accent", label: t("next.feedReplay") };
+  if (mode === "SIM" && replayUnavailable) feed = { dot: "nx-dot-amber", label: t("next.feedReplayNoData") };
+  else if (mode === "SIM") feed = { dot: "nx-dot-accent", label: t("next.feedReplay") };
   else if (stream.connected) feed = { dot: "nx-dot-green", label: t("next.feedLive") };
   else if (stream.reconnecting) feed = { dot: "nx-dot-amber", label: t("next.feedReconnecting") };
   else feed = { dot: "nx-dot-red", label: t("next.feedOffline") };
@@ -153,9 +154,15 @@ export function NextDashboard() {
               type="button"
               className="nx-clock"
               onClick={() => setClockFormat(clockFormat === "utc" ? "local" : "utc")}
-              title={t("next.clockToggle")}
+              title={mode === "SIM" ? `${t("next.replayClock")}. ${t("next.clockToggle")}` : t("next.clockToggle")}
             >
-              {now === null ? "--:--:--" : formatTime(new Date(now))} {clockLabel}
+              {/* In replay the clock shows the replay time, with its date: it can be days back. */}
+              {now === null
+                ? "--:--:--"
+                : mode === "SIM"
+                  ? formatDateTime(getCurrentTime())
+                  : formatTime(new Date(now))}{" "}
+              {clockLabel}
             </button>
             <Link href="/" className="nx-btn">
               {t("next.classic")}

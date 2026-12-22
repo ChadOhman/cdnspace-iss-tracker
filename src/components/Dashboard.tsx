@@ -140,7 +140,7 @@ export function Dashboard() {
   const { mode } = useTime();
   const { activeEvent } = useEvent();
   const liveStream = useTelemetryStream(mode === "LIVE");
-  const simSnapshot = useSimTelemetry();
+  const { snapshot: simSnapshot, unavailable: replayUnavailable } = useSimTelemetry();
 
   // In SIM mode, overlay historical snapshot data onto the stream object
   const stream = mode === "SIM" && simSnapshot
@@ -199,6 +199,7 @@ export function Dashboard() {
         lastUpdate={stream.lastUpdate}
         visitorCount={stream.visitorCount}
         crew={stream.crew}
+        replayUnavailable={replayUnavailable}
       />
 
       {/* Live event bar — only shown during active events */}
