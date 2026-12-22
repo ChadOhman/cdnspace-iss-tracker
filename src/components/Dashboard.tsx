@@ -141,6 +141,8 @@ export function Dashboard() {
   const { activeEvent } = useEvent();
   const liveStream = useTelemetryStream(mode === "LIVE");
   const { snapshot: simSnapshot, unavailable: replayUnavailable } = useSimTelemetry();
+  // In replay the events list comes from the archive as of the replay time (null: nothing to show).
+  const replayEvents = mode === "SIM" ? (simSnapshot ? (simSnapshot.upcomingEvents ?? []) : null) : undefined;
 
   // In SIM mode, overlay historical snapshot data onto the stream object
   const stream = mode === "SIM" && simSnapshot
@@ -229,7 +231,7 @@ export function Dashboard() {
         {panelVisibility.groundTrack && <GroundTrackPanel orbital={stream.orbital} />}
         {panelVisibility.crew && <CrewRosterPanel crew={stream.crew} />}
         {panelVisibility.liveVideo && <LiveVideoPanel />}
-        {panelVisibility.upcomingEvents && <UpcomingEventsPanel />}
+        {panelVisibility.upcomingEvents && <UpcomingEventsPanel replayEvents={replayEvents} />}
         {panelVisibility.dockingPorts && <DockingPortsPanel docking={stream.docking} />}
         {panelVisibility.orbitalParams && <OrbitalParamsPanel orbital={stream.orbital} telemetry={stream.telemetry} />}
         {panelVisibility.spaceWeather && <SpaceWeatherPanel solar={stream.solar} />}
@@ -257,7 +259,7 @@ export function Dashboard() {
         {show("passPrediction", "left") && <PassPredictionPanel />}
         {show("liveVideo", "left") && <LiveVideoPanel />}
         {show("crew", "left") && <CrewRosterPanel crew={stream.crew} />}
-        {show("upcomingEvents", "left") && <UpcomingEventsPanel />}
+        {show("upcomingEvents", "left") && <UpcomingEventsPanel replayEvents={replayEvents} />}
         {show("dockingPorts", "left") && <DockingPortsPanel docking={stream.docking} />}
         {show("spaceWeather", "left") && <SpaceWeatherPanel solar={stream.solar} />}
         {show("solarArrays", "left") && <SolarArrayPanel telemetry={stream.telemetry} />}
@@ -278,7 +280,7 @@ export function Dashboard() {
         {show("eventBanner", "center") && <EventBannerPanel event={stream.activeEvent ?? activeEvent} />}
         {show("liveVideo", "center") && <LiveVideoPanel />}
         {show("crew", "center") && <CrewRosterPanel crew={stream.crew} />}
-        {show("upcomingEvents", "center") && <UpcomingEventsPanel />}
+        {show("upcomingEvents", "center") && <UpcomingEventsPanel replayEvents={replayEvents} />}
         {show("dockingPorts", "center") && <DockingPortsPanel docking={stream.docking} />}
         {show("spaceWeather", "center") && <SpaceWeatherPanel solar={stream.solar} />}
         {show("groundTrack", "center") && <GroundTrackPanel orbital={stream.orbital} />}
@@ -318,7 +320,7 @@ export function Dashboard() {
         {show("passPrediction", "right") && <PassPredictionPanel />}
         {show("liveVideo", "right") && <LiveVideoPanel />}
         {show("crew", "right") && <CrewRosterPanel crew={stream.crew} />}
-        {show("upcomingEvents", "right") && <UpcomingEventsPanel />}
+        {show("upcomingEvents", "right") && <UpcomingEventsPanel replayEvents={replayEvents} />}
         {show("dockingPorts", "right") && <DockingPortsPanel docking={stream.docking} />}
         {show("spaceWeather", "right") && <SpaceWeatherPanel solar={stream.solar} />}
       </div>

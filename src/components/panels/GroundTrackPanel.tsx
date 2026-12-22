@@ -5,6 +5,8 @@ import Link from "next/link";
 import PanelFrame from "@/components/shared/PanelFrame";
 import type { OrbitalState } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
+import { useTime } from "@/context/TimeContext";
+import { isPositionJump } from "@/lib/replay-view";
 
 // ── Sub-solar point & terminator helpers ──────────────────────────────────────
 
@@ -181,6 +183,9 @@ const MAX_PATH_POINTS = 5400; // 90 minutes at 1 point/sec
 
 export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackPanelProps) {
   const { t } = useLocale();
+  // The dashboard clock: the replay time during replay, so the day and night
+  // shading and the sun are drawn for the moment being shown.
+  const { getCurrentTime } = useTime();
   const mapRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mapInstanceRef = useRef<any>(null);
@@ -196,6 +201,9 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sunMarkerRef = useRef<any>(null);
   const terminatorIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Redraws the shading and the sun for a given time; set once the map exists.
+  const drawTerminatorRef = useRef<((date: Date) => void) | null>(null);
+  const terminatorDrawnForRef = useRef(0);
   const pathHistoryRef = useRef<[number, number][]>([]);
   const initialCenteredRef = useRef(false);
 
@@ -311,7 +319,9 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
 
       // Stacked twilight overlays — create a polygon per band for a gradient
       // from ground sunset (light dusk) to astronomical night (full dark).
-      const subSolar = getSubSolarPoint(new Date());
+      const startTime = getCurrentTime();
+      const subSolar = getSubSolarPoint(startTime);
+      terminatorDrawnForRef.current = startTime.getTime();
       const twilightPolygons = TWILIGHT_BANDS.map((band) => {
         const pts = buildNightPolygonAtElevation(subSolar, band.elevDeg);
         return L.polygon(pts as [number, number][], {
@@ -337,15 +347,21 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
         interactive: false,
       }).addTo(map);
 
-      // Update terminator every 60 seconds
-      const terminatorInterval = setInterval(() => {
+      drawTerminatorRef.current = (date: Date) => {
         if (!mapInstanceRef.current) return;
-        const ss = getSubSolarPoint(new Date());
+        const ss = getSubSolarPoint(date);
         TWILIGHT_BANDS.forEach((band, i) => {
           const pts = buildNightPolygonAtElevation(ss, band.elevDeg);
           twilightPolygonRefs.current[i]?.setLatLngs(pts as [number, number][]);
         });
         sunMarkerRef.current?.setLatLng([ss.lat, ss.lon]);
+        terminatorDrawnForRef.current = date.getTime();
+      };
+
+      // Update terminator every 60 seconds. (During replay the position
+      // updates below also redraw it, as the replay clock can run fast.)
+      const terminatorInterval = setInterval(() => {
+        drawTerminatorRef.current?.(getCurrentTime());
       }, 60_000);
       terminatorIntervalRef.current = terminatorInterval;
 
@@ -391,7 +407,7 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [getCurrentTime]);
 
   // Cleanup on unmount or mode switch
   useEffect(() => {
@@ -408,6 +424,7 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
         futurePolylineRef.current = null;
         twilightPolygonRefs.current = [];
         sunMarkerRef.current = null;
+        drawTerminatorRef.current = null;
       }
     };
   }, []);
@@ -426,8 +443,21 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
       initialCenteredRef.current = true;
     }
 
+    // Keep the shading in step with the dashboard clock: a replay jump or a
+    // fast replay moves it by more than the once-a-minute redraw allows for.
+    const clockMs = getCurrentTime().getTime();
+    if (Math.abs(clockMs - terminatorDrawnForRef.current) >= 60_000) {
+      drawTerminatorRef.current?.(new Date(clockMs));
+    }
+
     // Accumulate past path
     const path = pathHistoryRef.current;
+    // A position far from the last one is not the next point of the same
+    // track (a jump in replay, or the first fix after a long gap): start the
+    // track again instead of drawing a line across the map.
+    if (path.length > 0 && isPositionJump(path[path.length - 1], latlng)) {
+      path.length = 0;
+    }
     // Avoid duplicate points
     if (
       path.length === 0 ||
@@ -450,7 +480,7 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
       const segments = splitAtAntimeridian(future);
       futurePolylineRef.current.setLatLngs(segments);
     }
-  }, [orbital, computeFutureTrack]);
+  }, [orbital, computeFutureTrack, getCurrentTime]);
 
   const headerRight = (
     <Link

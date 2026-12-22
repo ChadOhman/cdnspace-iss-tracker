@@ -574,6 +574,8 @@ export interface Snapshot {
   telemetry: ISSTelemetry | null;
   /** Solar activity at snapshot time, or null */
   solar: SolarActivity | null;
-  /** Active event at snapshot time, or null */
+  /** The event in progress at snapshot time, with its status as of that time, or null */
   activeEvent: ISSEvent | null;
+  /** Events still to come at snapshot time, soonest first, as the archive knows them today */
+  upcomingEvents: ISSEvent[];
 }

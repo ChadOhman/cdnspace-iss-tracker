@@ -4,6 +4,7 @@
  */
 
 import mysql, { Pool, RowDataPacket } from "mysql2/promise";
+import { eventAsOf, secondsToSunlightChange } from "@/lib/replay-view";
 import type {
   OrbitalState,
   SolarActivity,
@@ -728,13 +729,16 @@ export async function getSnapshotAt(timestamp: number): Promise<Snapshot> {
        LIMIT 1`,
       [ts]
     ).then(([rows]) => rows),
+    // The event in progress at that time: started by then and not yet ended.
+    // The recorded start and end are used where the tracker recorded them.
     db.execute<RowDataPacket[]>(
       `SELECT * FROM events
-       WHERE scheduled_start <= ?
-         AND status IN ('scheduled', 'active', 'completed')
+       WHERE COALESCE(actual_start, scheduled_start) <= ?
+         AND COALESCE(actual_end, scheduled_end) > ?
+         AND status <> 'cancelled'
        ORDER BY scheduled_start DESC
        LIMIT 1`,
-      [ts]
+      [ts, ts]
     ).then(([rows]) => rows),
     getTelemetryChannelsAt(timestamp),
   ]);
@@ -745,6 +749,21 @@ export async function getSnapshotAt(timestamp: number): Promise<Snapshot> {
   if (!orbital) {
     throw new Error(`No orbital state found at or before ${ts.toISOString()}`);
   }
+
+  const [sunlightChangeIn, upcomingRows] = await Promise.all([
+    getSunlightChangeIn(orbital.timestamp, timestamp, orbital.isInSunlight),
+    db.execute<RowDataPacket[]>(
+      `SELECT * FROM events
+       WHERE scheduled_start > ?
+         AND status <> 'cancelled'
+       ORDER BY scheduled_start
+       LIMIT 5`,
+      [ts]
+    ).then(([rows]) => rows),
+  ]);
+  // The countdowns are not archived, so they are read back from the archive itself.
+  if (orbital.isInSunlight) orbital.sunsetIn = sunlightChangeIn;
+  else orbital.sunriseIn = sunlightChangeIn;
 
   // Reconstruct telemetry from archived channels if available
   let telemetry = null;
@@ -758,8 +777,46 @@ export async function getSnapshotAt(timestamp: number): Promise<Snapshot> {
     orbital,
     telemetry,
     solar: solarRows.length > 0 ? rowToSolar(solarRows[0]) : null,
-    activeEvent: eventRows.length > 0 ? rowToEvent(eventRows[0]) : null,
+    activeEvent: eventRows.length > 0 ? eventAsOf(rowToEvent(eventRows[0]), timestamp) : null,
+    upcomingEvents: upcomingRows.map((row) => eventAsOf(rowToEvent(row), timestamp)),
   };
+}
+
+/** Longer than one orbit, so the next crossing is inside it unless there is none. */
+const SUNLIGHT_SEARCH_MS = 100 * 60 * 1000;
+
+/**
+ * Seconds from `atMs` until the archive next shows the station crossing
+ * between sunlight and shadow, or null (no crossing in the next orbit, or a
+ * hole in the archive where it would be). `rowMs` is the archived row in use.
+ */
+async function getSunlightChangeIn(
+  rowMs: number,
+  atMs: number,
+  isInSunlight: boolean
+): Promise<number | null> {
+  const db = getPool();
+  const [changeRows] = await db.execute<RowDataPacket[]>(
+    `SELECT timestamp FROM orbital_state
+     WHERE timestamp > ? AND timestamp <= ? AND is_in_sunlight = ?
+     ORDER BY timestamp
+     LIMIT 1`,
+    [new Date(rowMs), new Date(rowMs + SUNLIGHT_SEARCH_MS), isInSunlight ? 0 : 1]
+  );
+  if (changeRows.length === 0) return null;
+  const changeAt = new Date(changeRows[0].timestamp as string);
+
+  const [previousRows] = await db.execute<RowDataPacket[]>(
+    `SELECT timestamp FROM orbital_state
+     WHERE timestamp < ?
+     ORDER BY timestamp DESC
+     LIMIT 1`,
+    [changeAt]
+  );
+  const previousAtMs =
+    previousRows.length > 0 ? new Date(previousRows[0].timestamp as string).getTime() : null;
+
+  return secondsToSunlightChange(atMs, changeAt.getTime(), previousAtMs);
 }
 
 /**

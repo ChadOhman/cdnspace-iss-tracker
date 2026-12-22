@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import PanelFrame from "@/components/shared/PanelFrame";
 import type { PassPrediction } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
+import { useTime } from "@/context/TimeContext";
 
 type GeoState = "idle" | "requesting" | "granted" | "denied";
 type NotifyState = "off" | "requesting" | "on" | "denied";
@@ -65,6 +66,7 @@ function formatDate(ts: number, tonight: string, tomorrow: string): string {
 
 export default function PassPredictionPanel() {
   const { t } = useLocale();
+  const { mode } = useTime();
   const [geoState, setGeoState] = useState<GeoState>("idle");
   const [coords, setCoords] = useState<Coords | null>(null);
   const [passes, setPasses] = useState<PassPrediction[]>([]);
@@ -215,6 +217,23 @@ export default function PassPredictionPanel() {
       }
     });
   }, [notifyState]);
+
+  // Passes are predicted from today's orbit, counted from the present. The
+  // orbit the station was on at a past time is not archived, so replay shows
+  // no passes instead of today's predictions under a past clock.
+  if (mode === "SIM") {
+    return (
+      <PanelFrame
+        title={t("panels.passPredictions").toUpperCase()}
+        icon="👁️"
+        accentColor="var(--color-accent-cyan)"
+      >
+        <div style={{ color: "var(--color-text-muted)", fontSize: 10, textAlign: "center", padding: "12px 0" }}>
+          {t("passes.replayNote")}
+        </div>
+      </PanelFrame>
+    );
+  }
 
   const footer = (
     <div

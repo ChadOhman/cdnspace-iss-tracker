@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import PanelFrame from "@/components/shared/PanelFrame";
 import type { ISSEvent, EventType } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
+import { useTime } from "@/context/TimeContext";
 
 interface EventBannerPanelProps {
   event: ISSEvent | null;
@@ -18,8 +19,8 @@ const EVENT_ICONS: Record<EventType, string> = {
   maneuver: "🔄",
 };
 
-function formatDuration(startTs: number): string {
-  const elapsedS = Math.floor((Date.now() - startTs) / 1000);
+function formatDuration(startTs: number, nowMs: number): string {
+  const elapsedS = Math.floor((nowMs - startTs) / 1000);
   if (elapsedS < 0) return "0s";
   const h = Math.floor(elapsedS / 3600);
   const m = Math.floor((elapsedS % 3600) / 60);
@@ -31,6 +32,8 @@ function formatDuration(startTs: number): string {
 
 export default function EventBannerPanel({ event }: EventBannerPanelProps) {
   const { t } = useLocale();
+  // Elapsed time is counted on the dashboard clock, so it is right in replay too.
+  const { getCurrentTime } = useTime();
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -92,7 +95,7 @@ export default function EventBannerPanel({ event }: EventBannerPanelProps) {
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {formatDuration(event.actualStart)}
+                {formatDuration(event.actualStart, getCurrentTime().getTime())}
               </div>
             </div>
           )}

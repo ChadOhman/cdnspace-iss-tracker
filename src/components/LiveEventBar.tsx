@@ -3,6 +3,7 @@
 import { useEffect, useState, memo } from "react";
 import Link from "next/link";
 import type { ISSEvent, EventType } from "@/lib/types";
+import { useTime } from "@/context/TimeContext";
 
 interface LiveEventBarProps {
   event: ISSEvent | null;
@@ -17,8 +18,8 @@ const EVENT_ICONS: Record<EventType, string> = {
   maneuver: "🔄",
 };
 
-function formatElapsed(startTs: number): string {
-  const elapsedS = Math.max(0, Math.floor((Date.now() - startTs) / 1000));
+function formatElapsed(startTs: number, nowMs: number): string {
+  const elapsedS = Math.max(0, Math.floor((nowMs - startTs) / 1000));
   const h = Math.floor(elapsedS / 3600);
   const m = Math.floor((elapsedS % 3600) / 60);
   const s = elapsedS % 60;
@@ -26,6 +27,8 @@ function formatElapsed(startTs: number): string {
 }
 
 function LiveEventBarInner({ event }: LiveEventBarProps) {
+  // Elapsed time is counted on the dashboard clock, so it is right in replay too.
+  const { getCurrentTime } = useTime();
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -93,7 +96,7 @@ function LiveEventBarInner({ event }: LiveEventBarProps) {
             letterSpacing: "0.05em",
           }}
         >
-          T+ {formatElapsed(event.actualStart)}
+          T+ {formatElapsed(event.actualStart, getCurrentTime().getTime())}
         </span>
       )}
 

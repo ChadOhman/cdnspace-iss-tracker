@@ -26,11 +26,25 @@ function formatEventDate(ts: number): { date: string; time: string } {
   };
 }
 
-export default function UpcomingEventsPanel() {
+interface UpcomingEventsPanelProps {
+  /**
+   * Replay only: the events still to come as of the replay time, from the
+   * archive. Null when replay has no data for that time. Leave undefined when
+   * live, and the panel loads today's feed itself.
+   */
+  replayEvents?: ISSEvent[] | null;
+}
+
+export default function UpcomingEventsPanel({ replayEvents }: UpcomingEventsPanelProps = {}) {
   const { t } = useLocale();
-  const [events, setEvents] = useState<ISSEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [liveEvents, setEvents] = useState<ISSEvent[]>([]);
+  const [liveLoading, setLoading] = useState(true);
+  const [liveError, setError] = useState<string | null>(null);
+
+  const replaying = replayEvents !== undefined;
+  const events = replaying ? (replayEvents ?? []) : liveEvents;
+  const loading = !replaying && liveLoading;
+  const error = replaying ? (replayEvents === null ? "no archived data" : null) : liveError;
 
   useEffect(() => {
     let cancelled = false;
