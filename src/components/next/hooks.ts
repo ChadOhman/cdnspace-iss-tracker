@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import type { ISSEvent, PassPrediction } from "@/lib/types";
+import type { ISSEvent, ISSTelemetry, PassPrediction } from "@/lib/types";
 
 /** Current time, refreshed every `intervalMs`. Null until the first tick on the client. */
 export function useNow(intervalMs = 1000): number | null {
@@ -29,6 +29,31 @@ export function useHash(): string {
     () => window.location.hash.slice(1),
     () => ""
   );
+}
+
+/**
+ * Sample telemetry for working on the systems views while NASA's feed is down.
+ * Development only: add `?sample=quiet` or `?sample=spacewalk` to the address.
+ * In a production build this is always null and the sample data is not bundled.
+ */
+export function useSampleTelemetry(): ISSTelemetry | null {
+  const [sample, setSample] = useState<ISSTelemetry | null>(null);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "development") {
+      const scenario = new URLSearchParams(window.location.search).get("sample");
+      if (scenario !== "quiet" && scenario !== "spacewalk") return;
+      let cancelled = false;
+      Promise.all([import("./sample-telemetry"), import("@/lib/telemetry/lightstreamer-client")]).then(
+        ([fixture, client]) => {
+          if (!cancelled) setSample(client.deriveTelemetry(fixture.sampleChannels(scenario)));
+        }
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, []);
+  return sample;
 }
 
 export type PassStatus = "idle" | "locating" | "denied" | "error" | "ready";

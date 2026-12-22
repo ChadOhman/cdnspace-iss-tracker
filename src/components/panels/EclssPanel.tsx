@@ -4,6 +4,7 @@ import PanelFrame from "@/components/shared/PanelFrame";
 import type { ISSTelemetry } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
+import { OGS_STATUS, UPA_STATUS, WPA_STATUS } from "@/lib/telemetry/status-codes";
 
 interface EclssPanelProps {
   telemetry: ISSTelemetry | null;
@@ -110,37 +111,6 @@ function co2Color(mmhg: number): string {
   return "var(--color-accent-red)";
 }
 
-// NASA enumerated status codes (verified from node-red-iss-data-streamer
-// README — some use sequential values, others use bitfield values)
-const OGS_STATUS: Record<string, string> = {
-  "1": "Process",
-  "2": "Standby",
-  "3": "Shutdown",
-  "4": "Stop",
-  "5": "Vent Dome",
-  "6": "Inert Dome",
-  "7": "Fast Shutdown",
-  "8": "N₂ Purge Shutdown",
-};
-// UPA uses bitfield values: 2, 4, 8, 16, 32, 64, 128
-const UPA_STATUS: Record<string, string> = {
-  "2": "Stop",
-  "4": "Shutdown",
-  "8": "Maintenance",
-  "16": "Normal",
-  "32": "Standby",
-  "64": "Idle",
-  "128": "System Initialized",
-};
-const WPA_STATUS: Record<string, string> = {
-  "1": "Stop",
-  "2": "Shutdown",
-  "3": "Standby",
-  "4": "Process",
-  "5": "Hot Service",
-  "6": "Flush",
-  "7": "Warm Shutdown",
-};
 const ECLSS_DECODE: Record<string, Record<string, string>> = {
   "Oxygen Generation System": OGS_STATUS,
   "Urine Processor": UPA_STATUS,

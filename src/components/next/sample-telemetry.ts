@@ -1,0 +1,73 @@
+/**
+ * Made-up but plausible channel readings, for building and testing the Systems
+ * view while NASA's feed is not sending data.
+ *
+ * NOT real telemetry. It is loaded only in development (see
+ * useSampleTelemetry) and by tests; it never reaches the production site.
+ */
+
+import { CHANNEL_CATALOG } from "@/lib/telemetry/channel-catalog";
+import type { LightstreamerChannel } from "@/lib/types";
+
+export type SampleScenario = "quiet" | "spacewalk";
+
+const QUIET: Record<string, string> = {
+  // Power
+  USLAB000058: "84.2",
+  P4000001: "160.4", P4000002: "-48.1", P4000004: "160.1", P4000005: "-46.7", P4000007: "212.4", P4000008: "4.2",
+  P6000001: "159.8", P6000002: "-44.9", P6000004: "160.6", P6000005: "-47.3", P6000007: "148.0", P6000008: "3.1",
+  S4000001: "160.2", S4000002: "-49.5", S4000004: "159.9", S4000005: "-45.2", S4000007: "31.7", S4000008: "5.6",
+  S6000001: "160.5", S6000002: "-46.0", S6000004: "160.0", S6000005: "-48.8", S6000007: "327.9", S6000008: "2.4",
+  S0000003: "184.3", S0000004: "175.6",
+  P4000003: "1", P4000006: "1", P6000003: "1", P6000006: "1", S4000003: "1", S4000006: "1", S6000003: "1", S6000006: "1",
+  // Cabin air: Tranquility (Node 3) and Destiny
+  NODE3000001: "160.3", NODE3000002: "574.6", NODE3000003: "2.61",
+  USLAB000053: "158.9", USLAB000054: "577.2", USLAB000055: "2.74",
+  // Water recovery
+  NODE3000004: "16", NODE3000005: "38", NODE3000006: "4", NODE3000007: "3",
+  NODE3000008: "24", NODE3000009: "81", NODE3000010: "1", NODE3000011: "2.57",
+  // Cabin temperatures and coolant
+  NODE1000001: "22.8", NODE2000006: "23.1", NODE2000007: "21.4", NODE2000001: "17.2", NODE2000002: "9.6",
+  NODE3000013: "22.4", NODE3000012: "20.9", NODE3000017: "17.0", NODE3000019: "9.8",
+  USLAB000059: "22.9", USLAB000060: "21.7", USLAB000061: "22.6", USLAB000056: "71", USLAB000057: "68",
+  S1000001: "3812", S1000002: "2103", S1000003: "3.9", P1000001: "3790", P1000002: "2098", P1000003: "4.1",
+  // Attitude
+  USLAB000001: "1", USLAB000002: "1", USLAB000003: "1", USLAB000004: "1", USLAB000005: "4",
+  USLAB000009: "4480", USLAB000010: "23.4", USLAB000012: "3", USLAB000038: "19140", USLAB000039: "419725",
+  USLAB000022: "0.6", USLAB000023: "-2.1", USLAB000024: "-3.8",
+  Z1000009: "6600", Z1000010: "6601", Z1000011: "6599", Z1000012: "6600",
+  // Comms
+  Z1000013: "1", S1000009: "1", USLAB000088: "1", USLAB000089: "1",
+  // Canadarm2
+  CSASSRMS004: "-12.4", CSASSRMS005: "88.1", CSASSRMS006: "-41.7", CSASSRMS007: "96.3",
+  CSASSRMS008: "-55.0", CSASSRMS009: "172.2", CSASSRMS010: "10.9",
+  // Airlock: both chambers at cabin pressure, nothing in use
+  AIRLOCK000049: "758.4", AIRLOCK000054: "759.1", AIRLOCK000047: "0",
+  AIRLOCK000050: "0", AIRLOCK000051: "1", AIRLOCK000052: "0",
+  AIRLOCK000055: "2389", AIRLOCK000056: "861", AIRLOCK000057: "2103",
+};
+
+/** A spacewalk being prepared: crew lock part-way down, two suits and the chargers in use. */
+const SPACEWALK: Record<string, string> = {
+  AIRLOCK000049: "412.0", AIRLOCK000047: "1", AIRLOCK000050: "1",
+  AIRLOCK000001: "871.5", AIRLOCK000002: "1.32", AIRLOCK000003: "864.0", AIRLOCK000004: "1.28",
+  AIRLOCK000007: "5820", AIRLOCK000008: "0.21", AIRLOCK000009: "5790", AIRLOCK000010: "0.19",
+  AIRLOCK000011: "28.1", AIRLOCK000012: "3.4", AIRLOCK000013: "28.0", AIRLOCK000014: "1.1",
+  AIRLOCK000023: "1", AIRLOCK000024: "1", AIRLOCK000025: "2", AIRLOCK000026: "17",
+  AIRLOCK000029: "2", AIRLOCK000030: "1", AIRLOCK000031: "6",
+  // One flagged computer and a processor at rest, to exercise the warning styles
+  USLAB000071: "1", NODE3000004: "32",
+};
+
+/** Every subscribed channel with a sample value; unlisted channels read "0". */
+export function sampleChannels(
+  scenario: SampleScenario = "quiet",
+  now: number = Date.now()
+): Record<string, LightstreamerChannel> {
+  const values = scenario === "spacewalk" ? { ...QUIET, ...SPACEWALK } : QUIET;
+  const channels: Record<string, LightstreamerChannel> = {};
+  for (const { id } of CHANNEL_CATALOG) {
+    channels[id] = { value: values[id] ?? "0", status: "24", timestamp: now };
+  }
+  return channels;
+}

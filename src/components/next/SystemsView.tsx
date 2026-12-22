@@ -1,0 +1,554 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useLocale } from "@/context/LocaleContext";
+import { useUnits } from "@/context/UnitsContext";
+import { regionVisibility } from "@/lib/tdrs";
+import type { ISSTelemetry, OrbitalState } from "@/lib/types";
+import {
+  decodeCharger,
+  decodeChargerSlot,
+  decodeProcessor,
+  decodePump,
+  decodeValve,
+  OGS_STATUS,
+  UPA_STATUS,
+  WPA_STATUS,
+  type DecodedState,
+  type Tone,
+} from "@/lib/telemetry/status-codes";
+import {
+  AIR_SCALE,
+  airlockActivity,
+  chamberState,
+  chargerSlots,
+  co2Tone,
+  computerHealth,
+  isSuitOnStandby,
+  scalePercent,
+  TYPICAL_RANGE,
+  waterTone,
+  worstTone,
+} from "@/lib/systems-summary";
+import { ReadingsTable } from "./ReadingsTable";
+
+interface SystemsViewProps {
+  telemetry: ISSTelemetry | null;
+  orbital: OrbitalState | null;
+  /** Systems that have not been redesigned yet: their existing panels. */
+  children: ReactNode;
+}
+
+export function SystemsView({ telemetry, orbital, children }: SystemsViewProps) {
+  const { t } = useLocale();
+
+  return (
+    <>
+      <GlanceStrip telemetry={telemetry} orbital={orbital} />
+
+      <section className="nx-card nx-col" aria-labelledby="nx-air-water">
+        <CardHeading id="nx-air-water" title={t("sys.airWater")} sub={t("sys.airWaterSub")} />
+        {telemetry ? <AirAndWater telemetry={telemetry} /> : <Waiting />}
+      </section>
+
+      <section className="nx-card nx-col" aria-labelledby="nx-airlock">
+        <CardHeading id="nx-airlock" title={t("sys.airlockSuits")} sub={t("sys.airlockSub")} />
+        {telemetry ? <AirlockAndSuits telemetry={telemetry} /> : <Waiting />}
+      </section>
+
+      <section className="nx-col" aria-labelledby="nx-more-systems">
+        <CardHeading id="nx-more-systems" title={t("sys.moreSystems")} sub={t("sys.moreSystemsSub")} />
+        <div className="nx-panels">{children}</div>
+      </section>
+
+      <ReadingsTable channels={telemetry?.channels ?? null} />
+    </>
+  );
+}
+
+function CardHeading({ id, title, sub }: { id: string; title: string; sub: string }) {
+  return (
+    <div>
+      <h2 id={id} className="nx-h2">
+        {title}
+      </h2>
+      <p className="nx-sub nx-lede">{sub}</p>
+    </div>
+  );
+}
+
+function Waiting() {
+  const { t } = useLocale();
+  return <p className="nx-waiting">{t("sys.waitingCard")}</p>;
+}
+
+const TONE_WORD: Record<Tone, string | null> = {
+  ok: "sys.toneOk",
+  info: "sys.toneInfo",
+  warn: "sys.toneWarn",
+  bad: "sys.toneBad",
+  none: null,
+};
+
+/** A state name in a tinted pill. The tone is also spoken, never colour alone. */
+function StatePill({ state }: { state: DecodedState }) {
+  const { t } = useLocale();
+  const word = TONE_WORD[state.tone];
+  return (
+    <span className={`nx-state nx-tone-${state.tone}`}>
+      {state.label}
+      {word && <span className="nx-sr"> ({t(word)})</span>}
+    </span>
+  );
+}
+
+// ─── At a glance ─────────────────────────────────────────────────────────────
+
+interface Glance {
+  key: string;
+  name: string;
+  value: string;
+  tone: Tone;
+}
+
+function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; orbital: OrbitalState | null }) {
+  const { t } = useLocale();
+  const { temperature } = useUnits();
+
+  const relays = orbital ? regionVisibility(orbital.lon, orbital.altitude).filter((r) => r.inView).length : null;
+  const comms = relays === null ? "—" : `${relays}/3 ${t("sys.relays")}`;
+
+  let items: Glance[];
+  if (telemetry) {
+    const e = telemetry.eclss;
+    const temp = temperature(telemetry.temperatureC);
+    const computers = computerHealth(telemetry);
+    const activity = airlockActivity(telemetry);
+    items = [
+      {
+        key: "air",
+        name: t("sys.air"),
+        value: `CO₂ ${e.co2Mmhg.toFixed(1)} mmHg`,
+        tone: worstTone([co2Tone(e.co2Mmhg), e.uslabCo2Mmhg > 0 ? co2Tone(e.uslabCo2Mmhg) : "none"]),
+      },
+      {
+        key: "water",
+        name: t("sys.water"),
+        value: `${e.cleanWaterPercent.toFixed(0)}% ${t("sys.clean")}`,
+        tone: waterTone(telemetry),
+      },
+      { key: "power", name: t("sys.power"), value: `${telemetry.powerKw.toFixed(1)} kW`, tone: "none" },
+      {
+        key: "thermal",
+        name: t("sys.thermal"),
+        value: `${temp.value.toFixed(1)} ${temp.unit} ${t("sys.cabin")}`,
+        tone: "none",
+      },
+      {
+        key: "attitude",
+        name: t("sys.attitude"),
+        value: `${telemetry.attitude.cmgsOnline}/4 ${t("sys.gyros")}`,
+        tone: "none",
+      },
+      { key: "comms", name: t("sys.comms"), value: comms, tone: "none" },
+      {
+        key: "computers",
+        name: t("sys.computers"),
+        value: `${computers.ok}/${computers.total} ${t("sys.computersOk")}`,
+        tone: computers.failed > 0 ? "bad" : computers.flagged > 0 ? "warn" : "ok",
+      },
+      {
+        key: "airlock",
+        name: t("sys.airlock"),
+        value: activity.quiet ? t("sys.quietShort") : t("sys.activeShort"),
+        tone: activity.quiet ? "none" : "info",
+      },
+    ];
+  } else {
+    // Only relay coverage is worked out here; everything else needs NASA's feed.
+    items = [
+      "air",
+      "water",
+      "power",
+      "thermal",
+      "attitude",
+      "comms",
+      "computers",
+      "airlock",
+    ].map((key) => ({
+      key,
+      name: t(`sys.${key}`),
+      value: key === "comms" ? comms : "—",
+      tone: "none" as Tone,
+    }));
+  }
+
+  return (
+    <ul className="nx-glance" aria-label={t("sys.glance")}>
+      {items.map((item) => {
+        const word = TONE_WORD[item.tone];
+        return (
+          <li key={item.key} className="nx-glance-item">
+            <span className={`nx-dot nx-dot-tone-${item.tone}`} aria-hidden="true" />
+            <span className="nx-label">{item.name}</span>
+            <span className="nx-glance-value">
+              {item.value}
+              {word && <span className="nx-sr"> ({t(word)})</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ─── Air & water ─────────────────────────────────────────────────────────────
+
+function AirAndWater({ telemetry }: { telemetry: ISSTelemetry }) {
+  const { t } = useLocale();
+  const { pressure } = useUnits();
+  const e = telemetry.eclss;
+  const total = pressure(telemetry.pressurePsi);
+
+  const upa = decodeProcessor(UPA_STATUS, e.upaStatus);
+  const wpa = decodeProcessor(WPA_STATUS, e.wpaStatus);
+  const ogs = decodeProcessor(OGS_STATUS, e.ogsStatus);
+
+  return (
+    <div className="nx-air-water">
+      <div className="nx-col">
+        <h3 className="nx-h3">{t("sys.cabinAir")}</h3>
+        <div className="nx-air">
+          <AirRow
+            name={t("sys.oxygen")}
+            symbol="O₂"
+            scale={AIR_SCALE.o2}
+            band={TYPICAL_RANGE.o2}
+            node3={e.o2Mmhg}
+            destiny={e.uslabO2Mmhg}
+          />
+          <AirRow
+            name={t("sys.co2")}
+            symbol="CO₂"
+            scale={AIR_SCALE.co2}
+            band={TYPICAL_RANGE.co2}
+            node3={e.co2Mmhg}
+            destiny={e.uslabCo2Mmhg}
+            digits={2}
+          />
+          <AirRow name={t("sys.nitrogen")} symbol="N₂" scale={AIR_SCALE.n2} node3={e.n2Mmhg} destiny={e.uslabN2Mmhg} />
+          <AirRow
+            name={t("sys.totalPressure")}
+            scale={AIR_SCALE.total}
+            band={TYPICAL_RANGE.total}
+            node3={e.totalMmhg}
+            extra={`${total.value.toFixed(1)} ${total.unit}`}
+          />
+        </div>
+        <p className="nx-legend">
+          <span>
+            <span className="nx-meter-dot nx-meter-dot-a nx-legend-mark" /> {t("sys.tranquility")}
+          </span>
+          <span>
+            <span className="nx-meter-dot nx-meter-dot-b nx-legend-mark" /> {t("sys.destiny")}
+          </span>
+          <span>
+            <span className="nx-meter-band nx-legend-band" /> {t("sys.typicalRange")}
+          </span>
+        </p>
+        <p className="nx-footnote">{t("sys.bandNote")}</p>
+
+        <h3 className="nx-h3">{t("sys.labVacuum")}</h3>
+        <div className="nx-valves">
+          <Row name={t("sys.vrs")}>
+            <StatePill state={decodeValve(telemetry.lab.vrsValvePosition)} />
+          </Row>
+          <Row name={t("sys.ves")}>
+            <StatePill state={decodeValve(telemetry.lab.vesValvePosition)} />
+          </Row>
+        </div>
+      </div>
+
+      <div className="nx-col">
+        <h3 className="nx-h3">{t("sys.waterLoop")}</h3>
+        <ol className="nx-loop">
+          <LoopTank step={1} name={t("sys.urineTank")} percent={e.urinePercent} />
+          <LoopProcessor step={2} name={t("sys.urineProcessor")} state={upa} />
+          <LoopTank step={3} name={t("sys.wasteTank")} percent={e.wasteWaterPercent} />
+          <LoopProcessor step={4} name={t("sys.waterProcessor")} state={wpa} />
+          <LoopTank step={5} name={t("sys.cleanTank")} percent={e.cleanWaterPercent} clean />
+          <LoopProcessor
+            step={6}
+            name={t("sys.oxygenGenerator")}
+            state={ogs}
+            detail={e.o2GenRate > 0 ? `${e.o2GenRate.toFixed(2)} mg/s ${t("sys.oxygenRate")}` : undefined}
+          />
+        </ol>
+        <p className="nx-footnote">{t("sys.waterLoopSub")}</p>
+      </div>
+    </div>
+  );
+}
+
+interface AirRowProps {
+  name: string;
+  symbol?: string;
+  scale: readonly [number, number];
+  band?: readonly [number, number];
+  /** Tranquility (Node 3) reading, mmHg */
+  node3: number;
+  /** Destiny reading, mmHg; left out when the lab is not reporting it */
+  destiny?: number;
+  digits?: number;
+  extra?: string;
+}
+
+function AirRow({ name, symbol, scale, band, node3, destiny, digits = 1, extra }: AirRowProps) {
+  const showDestiny = destiny !== undefined && destiny > 0;
+  return (
+    <div className="nx-air-row">
+      <span className="nx-air-name">
+        {name}
+        {symbol && <small> {symbol}</small>}
+      </span>
+      <span className="nx-meter" aria-hidden="true">
+        {band && (
+          <span
+            className="nx-meter-band"
+            style={{
+              left: `${scalePercent(band[0], scale)}%`,
+              width: `${scalePercent(band[1], scale) - scalePercent(band[0], scale)}%`,
+            }}
+          />
+        )}
+        {showDestiny && (
+          <span className="nx-meter-dot nx-meter-dot-b" style={{ left: `${scalePercent(destiny, scale)}%` }} />
+        )}
+        <span className="nx-meter-dot nx-meter-dot-a" style={{ left: `${scalePercent(node3, scale)}%` }} />
+      </span>
+      <span className="nx-air-values nx-mono">
+        <span className="nx-air-reading">
+          <span className="nx-meter-dot nx-meter-dot-a nx-legend-mark" aria-hidden="true" />
+          {node3.toFixed(digits)}
+        </span>
+        {showDestiny && (
+          <span className="nx-air-reading nx-air-second">
+            <span className="nx-meter-dot nx-meter-dot-b nx-legend-mark" aria-hidden="true" />
+            {destiny.toFixed(digits)}
+          </span>
+        )}
+        <small>mmHg</small>
+        {extra && <small>· {extra}</small>}
+      </span>
+    </div>
+  );
+}
+
+function LoopTank({ step, name, percent, clean = false }: { step: number; name: string; percent: number; clean?: boolean }) {
+  const { t } = useLocale();
+  const pct = Math.max(0, Math.min(100, percent));
+  return (
+    <li className="nx-loop-step">
+      <span className="nx-loop-num" aria-hidden="true">
+        {step}
+      </span>
+      <span className="nx-label">{name}</span>
+      <span className="nx-tile-value">
+        {pct.toFixed(0)}% <small>{t("sys.full")}</small>
+      </span>
+      <span className="nx-fill" aria-hidden="true">
+        <span className={clean ? "nx-fill-clean" : undefined} style={{ width: `${pct}%` }} />
+      </span>
+    </li>
+  );
+}
+
+function LoopProcessor({ step, name, state, detail }: { step: number; name: string; state: DecodedState; detail?: string }) {
+  return (
+    <li className="nx-loop-step">
+      <span className="nx-loop-num" aria-hidden="true">
+        {step}
+      </span>
+      <span className="nx-label">{name}</span>
+      <span>
+        <StatePill state={state} />
+      </span>
+      {detail && <span className="nx-sub">{detail}</span>}
+    </li>
+  );
+}
+
+// ─── Airlock & spacesuits ────────────────────────────────────────────────────
+
+function AirlockAndSuits({ telemetry }: { telemetry: ISSTelemetry }) {
+  const { t } = useLocale();
+  const { pressure } = useUnits();
+  const a = telemetry.airlock;
+  const activity = airlockActivity(telemetry);
+
+  const happening = [
+    activity.depressurized && t("sys.actDepress"),
+    activity.pumpOn && t("sys.actPump"),
+    activity.suitsInUse > 0 && `${activity.suitsInUse} ${t(activity.suitsInUse === 1 ? "sys.actSuit" : "sys.actSuits")}`,
+    activity.chargersOn && t("sys.actChargers"),
+  ].filter((s): s is string => typeof s === "string");
+
+  const psi = (value: number) => {
+    const p = pressure(value);
+    return `${Math.round(p.value).toLocaleString()} ${p.unit}`;
+  };
+
+  const suits = [
+    { n: 1, p: a.emu1O2Pressure, c: a.emu1O2Current, sp: a.emu1SecO2Pressure, sc: a.emu1SecO2Current },
+    { n: 2, p: a.emu2O2Pressure, c: a.emu2O2Current, sp: a.emu2SecO2Pressure, sc: a.emu2SecO2Current },
+    { n: 3, p: a.emu3O2Pressure, c: a.emu3O2Current, sp: undefined, sc: undefined },
+  ];
+
+  return (
+    <>
+      <p className={activity.quiet ? "nx-quiet" : "nx-quiet nx-quiet-active"}>
+        {activity.quiet ? t("sys.quiet") : `${t("sys.activity")} ${happening.join(", ")}.`}
+      </p>
+
+      <div className="nx-airlock">
+        <div className="nx-tile">
+          <h3 className="nx-label">{t("sys.chambers")}</h3>
+          <Chamber name={t("sys.crewLock")} mmhg={a.crewLockPressureMmhg} />
+          <Chamber name={t("sys.equipLock")} mmhg={a.equipLockPressureMmhg} />
+          <Row name={t("sys.pump")}>
+            <StatePill state={decodePump(a.crewLockPump)} />
+          </Row>
+        </div>
+
+        <div className="nx-tile">
+          <h3 className="nx-label">{t("sys.gasSupply")}</h3>
+          <Supply name={t("sys.o2High")} tank={psi(a.o2HighTank)} valve={decodeValve(a.hiO2ValvePosition)} />
+          <Supply name={t("sys.o2Low")} tank={psi(a.o2LowTank)} valve={decodeValve(a.loO2ValvePosition)} />
+          <Supply name={t("sys.n2")} tank={psi(a.n2Tank)} valve={decodeValve(a.n2ValvePosition)} />
+        </div>
+
+        <div className="nx-tile">
+          <h3 className="nx-label">{t("sys.suits")}</h3>
+          {suits.map((s) => {
+            const standby = isSuitOnStandby(s.p, s.c);
+            return (
+              <div key={s.n} className="nx-kv">
+                <span className="nx-kv-name">
+                  {t("sys.suit")} {s.n}
+                </span>
+                <span className="nx-kv-value">
+                  <StatePill
+                    state={standby ? { label: t("sys.standby"), tone: "none" } : { label: t("sys.inUse"), tone: "info" }}
+                  />
+                </span>
+                {!standby && (
+                  <span className="nx-kv-detail nx-mono">
+                    {t("sys.primaryO2")}: {psi(s.p)} · {s.c.toFixed(2)} A
+                  </span>
+                )}
+                {s.sp !== undefined && s.sc !== undefined && (s.sp > 0 || s.sc > 0) && (
+                  <span className="nx-kv-detail nx-mono">
+                    {t("sys.backupO2")}: {psi(s.sp)} · {s.sc.toFixed(2)} A
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="nx-tile">
+          <h3 className="nx-label">{t("sys.chargers")}</h3>
+          {telemetry.emuBatteries.active ? (
+            telemetry.emuBatteries.bcas.map((bca, i) => <Charger key={i} n={i + 1} bca={bca} />)
+          ) : (
+            <span className="nx-sub">{t("sys.chargersOff")}</span>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Row({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="nx-kv">
+      <span className="nx-kv-name">{name}</span>
+      <span className="nx-kv-value">{children}</span>
+    </div>
+  );
+}
+
+const CHAMBER_TONE: Record<ReturnType<typeof chamberState>, Tone> = {
+  pressurized: "ok",
+  partial: "warn",
+  vacuum: "info",
+};
+
+function Chamber({ name, mmhg }: { name: string; mmhg: number }) {
+  const { t } = useLocale();
+  const { pressure } = useUnits();
+  const state = chamberState(mmhg);
+  const converted = pressure(mmhg * 0.0193368);
+  return (
+    <div className="nx-kv">
+      <span className="nx-kv-name">{name}</span>
+      <span className="nx-kv-value">
+        <StatePill state={{ label: t(`sys.${state}`), tone: CHAMBER_TONE[state] }} />
+      </span>
+      <span className="nx-kv-detail nx-mono">
+        {mmhg.toFixed(0)} mmHg · {converted.value.toFixed(1)} {converted.unit}
+      </span>
+    </div>
+  );
+}
+
+function Supply({ name, tank, valve }: { name: string; tank: string; valve: DecodedState }) {
+  const { t } = useLocale();
+  return (
+    <div className="nx-kv">
+      <span className="nx-kv-name">{name}</span>
+      <span className="nx-kv-value nx-mono">{tank}</span>
+      <span className="nx-kv-detail">
+        {t("sys.valve")}: <StatePill state={valve} />
+      </span>
+    </div>
+  );
+}
+
+function Charger({ n, bca }: { n: number; bca: ISSTelemetry["emuBatteries"]["bcas"][number] }) {
+  const { t } = useLocale();
+  const summary = chargerSlots(bca.channels);
+  return (
+    <div className="nx-kv">
+      <span className="nx-kv-name">
+        {t("sys.charger")} {n}
+      </span>
+      <span className="nx-kv-value">
+        <StatePill state={decodeCharger(bca.overallStatus)} />
+      </span>
+      <span className="nx-kv-detail nx-mono">
+        {bca.voltage.toFixed(1)} V · {bca.current.toFixed(1)} A
+      </span>
+      <span className="nx-slots">
+        {bca.channels.map((slot, i) => {
+          const state = decodeChargerSlot(slot);
+          return (
+            <span
+              key={i}
+              className={`nx-slot nx-tone-${state.tone}`}
+              title={`${t("sys.slot")} ${i + 1}: ${state.label}`}
+              aria-label={`${t("sys.slot")} ${i + 1}: ${state.label}`}
+              role="img"
+            >
+              {i + 1}
+            </span>
+          );
+        })}
+      </span>
+      <span className="nx-kv-detail">
+        {summary.charging} {t("sys.charging")} · {summary.complete} {t("sys.complete")}
+        {summary.faults > 0 ? ` · ${summary.faults} ${t(summary.faults === 1 ? "sys.fault" : "sys.faults")}` : ""}
+      </span>
+    </div>
+  );
+}

@@ -20,22 +20,20 @@ import { regionVisibility } from "@/lib/tdrs";
 import { formatOrbitNumber } from "@/lib/orbit-number";
 import { daysBetween, formatCoords, formatDuration, formatPeriod } from "@/lib/next-format";
 import type { DockedSpacecraft, ISSTelemetry, OrbitalState } from "@/lib/types";
-import { useHash, useNextPasses, useNow, useStationEvents } from "./hooks";
+import { useHash, useNextPasses, useNow, useSampleTelemetry, useStationEvents } from "./hooks";
+import { SystemsView } from "./SystemsView";
 
 import OrbitalParamsPanel from "@/components/panels/OrbitalParamsPanel";
 import SystemsHealthPanel from "@/components/panels/SystemsHealthPanel";
-import EvaBatteryPanel from "@/components/panels/EvaBatteryPanel";
 import SpaceWeatherPanel from "@/components/panels/SpaceWeatherPanel";
 import PassPredictionPanel from "@/components/panels/PassPredictionPanel";
 import LiveVideoPanel from "@/components/panels/LiveVideoPanel";
 import TimelinePanel from "@/components/panels/TimelinePanel";
 import SolarArrayPanel from "@/components/panels/SolarArrayPanel";
-import EclssPanel from "@/components/panels/EclssPanel";
 import EventBannerPanel from "@/components/panels/EventBannerPanel";
 import CrewRosterPanel from "@/components/panels/CrewRosterPanel";
 import AttitudePanel from "@/components/panels/AttitudePanel";
 import ModuleTempsPanel from "@/components/panels/ModuleTempsPanel";
-import AirlockPanel from "@/components/panels/AirlockPanel";
 import UpcomingEventsPanel from "@/components/panels/UpcomingEventsPanel";
 import DayNightPanel from "@/components/panels/DayNightPanel";
 import TdrsPanel from "@/components/panels/TdrsPanel";
@@ -88,9 +86,13 @@ export function NextDashboard() {
           activeEvent: simSnapshot.activeEvent,
         }
       : liveStream;
-  const { orbital, telemetry, solar, crew, docking } = stream;
+  const { orbital, solar, crew, docking } = stream;
+  // Development aid only; always null in a production build.
+  const sampleTelemetry = useSampleTelemetry();
+  const telemetry = sampleTelemetry ?? stream.telemetry;
   const activeEvent = stream.activeEvent ?? contextEvent;
-  const telemetryPaused = mode === "LIVE" && (liveStream.telemetryStatus?.stale ?? false);
+  const telemetryPaused =
+    !sampleTelemetry && mode === "LIVE" && (liveStream.telemetryStatus?.stale ?? false);
 
   const passes = useNextPasses();
   const events = useStationEvents();
@@ -175,6 +177,7 @@ export function NextDashboard() {
         </nav>
       </header>
 
+      {sampleTelemetry && <div className="nx-sample">{t("sys.sampleBanner")}</div>}
       <LiveEventBar event={activeEvent} />
       {mode === "LIVE" && <TelemetryAlertBar status={liveStream.telemetryStatus} />}
 
@@ -383,18 +386,15 @@ export function NextDashboard() {
         </div>
       )}
       {view === "systems" && (
-        <div className="nx-panels">
-          <SystemsHealthPanel telemetry={telemetry} />
+        <SystemsView telemetry={telemetryPaused ? null : telemetry} orbital={orbital}>
           <SolarArrayPanel telemetry={telemetry} />
-          <EclssPanel telemetry={telemetry} />
           <ModuleTempsPanel telemetry={telemetry} />
+          <AttitudePanel telemetry={telemetry} />
           <CommsPanel telemetry={telemetry} />
           <Canadarm2Panel telemetry={telemetry} />
-          <AirlockPanel telemetry={telemetry} />
-          <EvaBatteryPanel telemetry={telemetry} evaActive={activeEvent?.type === "eva"} />
           <RussianSegmentPanel telemetry={telemetry} />
-          <AttitudePanel telemetry={telemetry} />
-        </div>
+          <SystemsHealthPanel telemetry={telemetry} />
+        </SystemsView>
       )}
 
       {view === "crew" && (
