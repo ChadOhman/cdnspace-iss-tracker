@@ -37,3 +37,38 @@ export function formatPeriod(minutes: number): string {
 export function daysBetween(fromMs: number, toMs: number): number {
   return Math.max(0, Math.floor((toMs - fromMs) / 86_400_000));
 }
+
+type Translate = (key: string) => string;
+
+/**
+ * The server describes space weather in English words. These are the
+ * translation keys for the words it can send (see classifyKp and
+ * classifyRadiationRisk in the solar poller).
+ */
+const KP_LABEL_KEYS: Record<string, string> = {
+  Quiet: "weather.quiet",
+  Active: "weather.active",
+  Storm: "weather.storm",
+  "Severe Storm": "weather.severeStorm",
+};
+const RADIATION_RISK_KEYS: Record<string, string> = {
+  low: "weather.low",
+  moderate: "weather.moderate",
+  high: "weather.high",
+  severe: "weather.severe",
+};
+
+/** The Kp label in the reader's language. A word we do not know is shown as sent. */
+export function kpLabelText(label: string, t: Translate): string {
+  const key = KP_LABEL_KEYS[label];
+  return key ? t(key) : label;
+}
+
+/**
+ * The crew radiation risk in the reader's language, in lower case because it
+ * ends a sentence ("Crew radiation risk: low"). An unknown level is shown as sent.
+ */
+export function radiationRiskText(risk: string, t: Translate, locale: string): string {
+  const key = RADIATION_RISK_KEYS[risk];
+  return key ? t(key).toLocaleLowerCase(locale) : risk;
+}
