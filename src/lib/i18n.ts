@@ -397,7 +397,8 @@ export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>
       dockingAsOf: "Docking list last changed",
       people: "people aboard",
       next: "Next:",
-      weatherAsOf: "Measured at",
+      // The time the tracker last fetched NOAA's data, not NOAA's measurement time.
+      weatherAsOf: "Checked at",
       seeIt: "See it from here",
       allowLocation: "Allow this screen's location once to show its next pass.",
       riseN: "rises in the north",
@@ -1077,7 +1078,7 @@ export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>
       dockingAsOf: "Liste des amarrages modifiée le",
       people: "personnes à bord",
       next: "À venir :",
-      weatherAsOf: "Mesuré à",
+      weatherAsOf: "Vérifié à",
       seeIt: "À voir d'ici",
       allowLocation: "Autorisez une fois la position de cet écran pour afficher son prochain passage.",
       riseN: "se lève au nord",
