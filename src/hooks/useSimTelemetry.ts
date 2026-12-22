@@ -6,21 +6,35 @@ import type { Snapshot } from "@/lib/types";
 
 const POLL_MS = 1000;
 
+export interface SimTelemetry {
+  /** The archived snapshot for the replay time, or null when LIVE or when there is none. */
+  snapshot: Snapshot | null;
+  /**
+   * True in SIM mode when the last request for the replay time got no snapshot
+   * (nothing archived for that time, or the request failed). The dashboard is
+   * then not showing archived data and must say so.
+   */
+  unavailable: boolean;
+}
+
+const IDLE: SimTelemetry = { snapshot: null, unavailable: false };
+const UNAVAILABLE: SimTelemetry = { snapshot: null, unavailable: true };
+
 /**
- * The archived snapshot for the replay time, or null when LIVE.
+ * The archived snapshot for the replay time.
  *
  * While in SIM mode this checks the replay clock once a second and fetches a
  * snapshot whenever the replay time has moved to a different second. It reads
  * the clock on a timer instead of subscribing to it, so the dashboard that
  * calls this hook is not re-rendered as the clock advances.
  */
-export function useSimTelemetry(): Snapshot | null {
+export function useSimTelemetry(): SimTelemetry {
   const { mode, getCurrentTime } = useTime();
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [state, setState] = useState<SimTelemetry>(IDLE);
 
   useEffect(() => {
     if (mode !== "SIM") {
-      setSnapshot(null);
+      setState(IDLE);
       return;
     }
 
@@ -36,19 +50,17 @@ export function useSimTelemetry(): Snapshot | null {
 
       const request = ++latestRequest;
       fetch(`/api/snapshot?timestamp=${encodeURIComponent(time.toISOString())}`)
-        .then((res) => {
-          if (!res.ok) return null;
-          return res.json() as Promise<Snapshot>;
-        })
+        .then((res) => (res.ok ? (res.json() as Promise<Snapshot>) : null))
+        .catch(() => null)
         .then((data) => {
           // Ignore a slow answer that a newer request has overtaken.
-          if (!cancelled && request === latestRequest) setSnapshot(data);
-        })
-        .catch(() => {
-          // swallow errors: SIM mode is best-effort
+          if (cancelled || request !== latestRequest) return;
+          setState(data ? { snapshot: data, unavailable: false } : UNAVAILABLE);
         });
     }
 
+    // Ask straight away, so replay does not sit on live data for a second.
+    poll();
     const id = setInterval(poll, POLL_MS);
     return () => {
       cancelled = true;
@@ -56,5 +68,5 @@ export function useSimTelemetry(): Snapshot | null {
     };
   }, [mode, getCurrentTime]);
 
-  return snapshot;
+  return state;
 }

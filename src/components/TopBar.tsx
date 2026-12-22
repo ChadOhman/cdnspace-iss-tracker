@@ -18,6 +18,8 @@ interface TopBarProps {
   lastUpdate: number | null;
   visitorCount: number;
   crew: CrewRoster | null;
+  /** In replay: the archive has nothing for the chosen time, so the values shown are not archived data. */
+  replayUnavailable?: boolean;
 }
 
 function TopBarInner({
@@ -27,10 +29,12 @@ function TopBarInner({
   lastUpdate,
   visitorCount,
   crew,
+  replayUnavailable = false,
 }: TopBarProps) {
   const { t } = useLocale();
   const { distance, speed } = useUnits();
-  const { formatTime, clockFormat, setClockFormat, clockLabel } = useTime();
+  const { mode, getCurrentTime, formatTime, formatDateTime, clockFormat, setClockFormat, clockLabel } = useTime();
+  const isReplay = mode === "SIM";
   const [timeStr, setTimeStr] = useState("");
   const [crewOpen, setCrewOpen] = useState(false);
 
@@ -39,19 +43,37 @@ function TopBarInner({
 
 
   useEffect(() => {
+    // In replay the clock shows the replay time, with its date: it can be days back.
     function tick() {
-      setTimeStr(formatTime(new Date()));
+      setTimeStr(isReplay ? formatDateTime(getCurrentTime()) : formatTime(new Date()));
     }
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [formatTime]);
+  }, [isReplay, getCurrentTime, formatTime, formatDateTime]);
 
+  // The live stream is closed during replay, so "delayed" would only describe that.
   const isDelayed =
-    lastUpdate !== null && Date.now() - lastUpdate > 10 * 60 * 1000;
+    !isReplay && lastUpdate !== null && Date.now() - lastUpdate > 10 * 60 * 1000;
 
   let connectionEl: React.ReactNode;
-  if (connected) {
+  if (isReplay) {
+    // Replay never claims to be live. If the archive has nothing for this time,
+    // the values on screen are the last live ones, and the label says so.
+    const color = replayUnavailable ? "var(--color-accent-orange)" : "var(--color-accent-cyan)";
+    connectionEl = (
+      <span
+        role="status"
+        title={replayUnavailable ? t("topbar.replayNoDataHint") : t("topbar.replayHint")}
+        style={{ display: "flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
+      >
+        <span style={{ width: 8, height: 8, borderRadius: 2, background: color, display: "inline-block" }} />
+        <span style={{ color, fontWeight: 700 }}>
+          {replayUnavailable ? t("topbar.replayNoData") : t("topbar.replay")}
+        </span>
+      </span>
+    );
+  } else if (connected) {
     connectionEl = (
       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
         <span
@@ -250,7 +272,7 @@ function TopBarInner({
             cursor: "pointer",
             userSelect: "none",
           }}
-          title={`Click to switch to ${clockFormat === "utc" ? "local" : "UTC"} time`}
+          title={`${isReplay ? `${t("topbar.replayClock")}. ` : ""}Click to switch to ${clockFormat === "utc" ? "local" : "UTC"} time`}
         >
           {timeStr} {clockLabel}
         </span>
