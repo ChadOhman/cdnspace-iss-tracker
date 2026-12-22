@@ -74,4 +74,65 @@ describe("SseManager", () => {
     expect(manager.getClientCount()).toBe(1);
     expect(goodMock.enqueue).toHaveBeenCalledTimes(1);
   });
+
+  it("closeAll ends every stream and returns how many it ended", () => {
+    const manager = new SseManager();
+    const a = makeMockController();
+    const b = makeMockController();
+    manager.addClient(asController(a));
+    manager.addClient(asController(b));
+
+    expect(manager.closeAll()).toBe(2);
+
+    expect(a.close).toHaveBeenCalledTimes(1);
+    expect(b.close).toHaveBeenCalledTimes(1);
+    expect(manager.getClientCount()).toBe(0);
+  });
+
+  it("closeAll carries on past a stream the client already closed", () => {
+    const manager = new SseManager();
+    const gone = makeMockController();
+    gone.close.mockImplementation(() => {
+      throw new TypeError("Invalid state: Controller is already closed");
+    });
+    const open = makeMockController();
+    manager.addClient(asController(gone));
+    manager.addClient(asController(open));
+
+    expect(() => manager.closeAll()).not.toThrow();
+    expect(open.close).toHaveBeenCalledTimes(1);
+    expect(manager.getClientCount()).toBe(0);
+  });
+
+  it("closeAll stops the keepalive timer", () => {
+    jest.useFakeTimers();
+    try {
+      const manager = new SseManager();
+      const client = makeMockController();
+      manager.addClient(asController(client));
+      manager.closeAll();
+
+      jest.advanceTimersByTime(120_000);
+
+      expect(client.enqueue).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("ends a stream that connects after closeAll, without counting it", () => {
+    const manager = new SseManager();
+    manager.closeAll();
+
+    const late = makeMockController();
+    const remove = manager.addClient(asController(late));
+
+    expect(late.close).toHaveBeenCalledTimes(1);
+    expect(manager.getClientCount()).toBe(0);
+    expect(() => remove()).not.toThrow();
+
+    manager.broadcast("telemetry", { ok: true });
+    expect(late.enqueue).not.toHaveBeenCalled();
+  });
 });
