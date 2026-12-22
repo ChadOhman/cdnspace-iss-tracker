@@ -124,7 +124,7 @@ export function WallDisplay() {
   useScreenAwake();
   const idle = useIdle();
 
-  const { t, locale, setLocale } = useLocale();
+  const { t, locale, setPageLocale } = useLocale();
   const { mode, setMode, formatTime, clockFormat, setClockFormat, clockLabel } = useTime();
   const { distance, speed, setUnits } = useUnits();
   const { activeEvent: contextEvent } = useEvent();
@@ -139,8 +139,12 @@ export function WallDisplay() {
   // Settings from the address. The display is always live, even if the
   // dashboard it was opened from was replaying.
   useEffect(() => {
-    if (config.locale) setLocale(config.locale);
-  }, [config.locale, setLocale]);
+    if (!config.locale) return;
+    // For this screen only: a language in the address is not the reader's
+    // saved choice, and must not replace it.
+    setPageLocale(config.locale);
+    return () => setPageLocale(null);
+  }, [config.locale, setPageLocale]);
   useEffect(() => {
     if (config.units) setUnits(config.units);
   }, [config.units, setUnits]);
