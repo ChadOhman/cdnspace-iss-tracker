@@ -4,12 +4,13 @@ import {
   createContext,
   useContext,
   useState,
-  useEffect,
   useRef,
   useCallback,
+  useMemo,
   type ReactNode,
 } from "react";
 import type { PlaybackSpeed } from "@/lib/types";
+import { createReplayClock, replayTimeMs, withMode, withSpeed, jumpedTo, type ReplayClock } from "@/lib/replay-clock";
 
 type TimeMode = "LIVE" | "SIM";
 export type ClockFormat = "utc" | "local";
@@ -17,9 +18,13 @@ export type ClockFormat = "utc" | "local";
 interface TimeContextValue {
   mode: TimeMode;
   setMode: (mode: TimeMode) => void;
-  currentTime: Date;
-  simTime: Date;
-  setSimTime: (time: Date) => void;
+  /**
+   * The dashboard's current time: the wall clock when LIVE, the replay time in
+   * SIM. Read it when you need it (in a timer or an event handler). It is not
+   * state, so reading it never causes a render: nothing in this context changes
+   * from one animation frame to the next.
+   */
+  getCurrentTime: () => Date;
   playbackSpeed: PlaybackSpeed;
   setPlaybackSpeed: (speed: PlaybackSpeed) => void;
   jumpTo: (time: Date) => void;
@@ -35,128 +40,94 @@ interface TimeContextValue {
 
 const TimeContext = createContext<TimeContextValue | null>(null);
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
 export function TimeProvider({ children }: { children: ReactNode }) {
-  const [mode, setMode] = useState<TimeMode>("LIVE");
-  const [simTime, setSimTime] = useState<Date>(new Date());
-  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
-  const [currentTime, setCurrentTime] = useState<Date>(new Date());
-
-  const modeRef = useRef(mode);
-  const simTimeRef = useRef(simTime);
-  const playbackSpeedRef = useRef(playbackSpeed);
-  const lastFrameRef = useRef<number | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const unmountedRef = useRef(false);
-
-  // Keep refs in sync with state
-  useEffect(() => { modeRef.current = mode; }, [mode]);
-  useEffect(() => { simTimeRef.current = simTime; }, [simTime]);
-  useEffect(() => { playbackSpeedRef.current = playbackSpeed; }, [playbackSpeed]);
-
-  useEffect(() => {
-    unmountedRef.current = false;
-
-    function tick(now: number) {
-      if (unmountedRef.current) return;
-
-      if (modeRef.current === "LIVE") {
-        setCurrentTime(new Date());
-        lastFrameRef.current = null;
-      } else {
-        // SIM mode: advance simTime by delta * playbackSpeed
-        const speed = playbackSpeedRef.current;
-        if (speed > 0 && lastFrameRef.current !== null) {
-          const deltaMs = now - lastFrameRef.current;
-          const newSimTime = new Date(
-            simTimeRef.current.getTime() + deltaMs * speed
-          );
-          simTimeRef.current = newSimTime;
-          setSimTime(newSimTime);
-          setCurrentTime(newSimTime);
-        } else if (speed === 0) {
-          // Paused: keep currentTime synced to simTime without advancing
-          setCurrentTime(new Date(simTimeRef.current));
-        }
-        lastFrameRef.current = now;
-      }
-
-      rafRef.current = requestAnimationFrame(tick);
-    }
-
-    rafRef.current = requestAnimationFrame(tick);
-
-    return () => {
-      unmountedRef.current = true;
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-  }, []);
-
-  const jumpTo = useCallback((time: Date) => {
-    modeRef.current = "SIM";
-    simTimeRef.current = time;
-    playbackSpeedRef.current = 0;
-    lastFrameRef.current = null;
-    setMode("SIM");
-    setSimTime(time);
-    setCurrentTime(time);
-    setPlaybackSpeed(0);
-  }, []);
-
-  const handleSetMode = useCallback((newMode: TimeMode) => {
-    if (newMode === "LIVE") {
-      lastFrameRef.current = null;
-    }
-    modeRef.current = newMode;
-    setMode(newMode);
-  }, []);
-
-  // Clock format (UTC vs local)
+  const [mode, setModeState] = useState<TimeMode>("LIVE");
+  const [playbackSpeed, setPlaybackSpeedState] = useState<PlaybackSpeed>(1);
   const [clockFormat, setClockFormat] = useState<ClockFormat>("utc");
 
-  const pad2 = (n: number) => String(n).padStart(2, "0");
+  // The replay clock lives in a ref and is worked out on demand from an anchor
+  // (see replay-clock.ts). The previous version stored the time in state and
+  // updated it on every animation frame, which re-rendered every consumer of
+  // this context, the whole dashboard included, about 60 times a second.
+  const clockRef = useRef<ReplayClock | null>(null);
+  const clock = useCallback((): ReplayClock => {
+    if (clockRef.current === null) clockRef.current = createReplayClock(Date.now(), performance.now());
+    return clockRef.current;
+  }, []);
 
-  const formatTime = useCallback((date: Date): string => {
-    if (clockFormat === "utc") {
-      return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`;
-    }
-    return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
-  }, [clockFormat]);
+  const getCurrentTime = useCallback((): Date => {
+    const c = clock();
+    return c.mode === "LIVE" ? new Date() : new Date(replayTimeMs(c, performance.now()));
+  }, [clock]);
 
-  const formatDateTime = useCallback((date: Date): string => {
-    if (clockFormat === "utc") {
-      return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${formatTime(date)}`;
-    }
-    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${formatTime(date)}`;
-  }, [clockFormat, formatTime]);
-
-  const clockLabel = clockFormat === "utc"
-    ? "UTC"
-    : Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop()?.replace(/_/g, " ") ?? "Local";
-
-  return (
-    <TimeContext.Provider
-      value={{
-        mode,
-        setMode: handleSetMode,
-        currentTime,
-        simTime,
-        setSimTime,
-        playbackSpeed,
-        setPlaybackSpeed,
-        jumpTo,
-        clockFormat,
-        setClockFormat,
-        formatTime,
-        formatDateTime,
-        clockLabel,
-      }}
-    >
-      {children}
-    </TimeContext.Provider>
+  const setMode = useCallback(
+    (newMode: TimeMode) => {
+      clockRef.current = withMode(clock(), newMode, performance.now());
+      setModeState(newMode);
+    },
+    [clock]
   );
+
+  const setPlaybackSpeed = useCallback(
+    (speed: PlaybackSpeed) => {
+      clockRef.current = withSpeed(clock(), speed, performance.now());
+      setPlaybackSpeedState(speed);
+    },
+    [clock]
+  );
+
+  const jumpTo = useCallback((time: Date) => {
+    clockRef.current = jumpedTo(time.getTime(), performance.now());
+    setModeState("SIM");
+    setPlaybackSpeedState(0);
+  }, []);
+
+  const formatTime = useCallback(
+    (date: Date): string => {
+      if (clockFormat === "utc") {
+        return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`;
+      }
+      return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+    },
+    [clockFormat]
+  );
+
+  const formatDateTime = useCallback(
+    (date: Date): string => {
+      if (clockFormat === "utc") {
+        return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${formatTime(date)}`;
+      }
+      return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${formatTime(date)}`;
+    },
+    [clockFormat, formatTime]
+  );
+
+  const clockLabel =
+    clockFormat === "utc"
+      ? "UTC"
+      : (Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop()?.replace(/_/g, " ") ?? "Local");
+
+  // Memoised so consumers re-render only when one of these values changes.
+  const value = useMemo<TimeContextValue>(
+    () => ({
+      mode,
+      setMode,
+      getCurrentTime,
+      playbackSpeed,
+      setPlaybackSpeed,
+      jumpTo,
+      clockFormat,
+      setClockFormat,
+      formatTime,
+      formatDateTime,
+      clockLabel,
+    }),
+    [mode, setMode, getCurrentTime, playbackSpeed, setPlaybackSpeed, jumpTo, clockFormat, formatTime, formatDateTime, clockLabel]
+  );
+
+  return <TimeContext.Provider value={value}>{children}</TimeContext.Provider>;
 }
 
 export function useTime(): TimeContextValue {

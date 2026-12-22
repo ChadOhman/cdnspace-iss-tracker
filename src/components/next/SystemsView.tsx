@@ -46,9 +46,9 @@ interface SystemsViewProps {
 }
 
 /**
- * The dashboard shell re-renders on every animation frame (its clock comes from
- * TimeContext), so everything below is memoised: the cards redraw only when a
- * new telemetry message arrives, and the glance strip when the orbit updates.
+ * Memoised so the cards redraw only when a new telemetry message arrives and
+ * the glance strip when the orbit updates, not on the shell's once-a-second
+ * clock tick.
  */
 export const SystemsView = memo(function SystemsView({ telemetry, orbital }: SystemsViewProps) {
   return (
