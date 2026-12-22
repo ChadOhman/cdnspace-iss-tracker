@@ -23,6 +23,12 @@ import { createTleArchiver } from "@/lib/pollers/tle-archive";
 import { propagateFromTle } from "@/lib/pollers/sgp4-propagator";
 import { pollSolarActivity } from "@/lib/pollers/solar";
 import { pollSchedule } from "@/lib/pollers/schedule-poller";
+import {
+  SCHEDULE_ASKED_SETTING,
+  decodeAskedAt,
+  encodeAskedAt,
+  scheduleStartDelay,
+} from "@/lib/pollers/schedule-asked";
 import { pollCrew } from "@/lib/pollers/crew-poller";
 import { pollDocking, type DockingFeed } from "@/lib/pollers/docking-poller";
 import {
@@ -41,7 +47,7 @@ import {
   setSiteSetting,
   deleteSiteSetting,
 } from "@/lib/db";
-import type { DockedSpacecraft } from "@/lib/types";
+import type { DockedSpacecraft, ISSEvent } from "@/lib/types";
 import {
   connectLightstreamer,
   deriveTelemetry,
@@ -459,11 +465,26 @@ export function ensurePollers() {
   setTimeout(runPrune, 30_000);
   setInterval(runPrune, PRUNE_INTERVAL_MS);
 
-  // 8. Schedule poller: fetch ISS events from Space Devs, upsert, activate/complete
-  const runSchedulePoll = () => {
-    pollSchedule()
+  // 8. Schedule poller: fetch ISS events from Space Devs, upsert, activate/complete.
+  // The time of each request is saved as a site setting: a restart skips its
+  // fetch while that request is under one poll interval old and times the
+  // next one from it, so a run of restarts is not a run of requests to the
+  // source (Space Devs answered those with 429). The events are in the
+  // database either way.
+  const markScheduleAsked = () =>
+    setSiteSetting(SCHEDULE_ASKED_SETTING, encodeAskedAt(Date.now())).catch((err) => {
+      console.error("[schedule] Failed to save the request time:", err.message ?? err);
+    });
+  const runSchedulePoll = (askSource = true) => {
+    // Saved before asking, so a restart during the request does not repeat it.
+    const fetched: Promise<ISSEvent[] | null> = askSource
+      ? markScheduleAsked().then(() => pollSchedule())
+      : Promise.resolve(null);
+    fetched
       .then(async (events) => {
-        if (events.length > 0) {
+        if (events === null) {
+          // Not asked this time: the stored events stand.
+        } else if (events.length > 0) {
           let upserted = 0;
           for (const event of events) {
             try {
@@ -507,8 +528,23 @@ export function ensurePollers() {
       });
   };
 
-  runSchedulePoll();
-  setInterval(runSchedulePoll, SCHEDULE_POLL_INTERVAL_MS);
+  getSiteSetting(SCHEDULE_ASKED_SETTING)
+    .catch(() => null)
+    .then((raw) => {
+      const askedAt = decodeAskedAt(raw);
+      const delay = scheduleStartDelay(askedAt, Date.now(), SCHEDULE_POLL_INTERVAL_MS);
+      if (askedAt !== null && delay > 0) {
+        const minutesAgo = Math.max(0, Math.round((Date.now() - askedAt) / 60_000));
+        console.log(`[schedule] Asked Space Devs ${minutesAgo} min ago, no fetch needed`);
+        console.log(`[schedule] Next fetch in ${Math.round(delay / 60_000)} min`);
+        // Still move stored events to active or completed, and load the active one.
+        runSchedulePoll(false);
+      }
+      setTimeout(() => {
+        runSchedulePoll();
+        setInterval(() => runSchedulePoll(), SCHEDULE_POLL_INTERVAL_MS);
+      }, delay);
+    });
 
   // 9. Crew roster poller: fetch immediately, then every 6 hours
   const runCrewPoll = () => {
