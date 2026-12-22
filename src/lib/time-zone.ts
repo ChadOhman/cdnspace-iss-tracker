@@ -3,10 +3,11 @@
  *
  * Only the browser knows the zone. For a reader who chose local time its
  * name is kept in a cookie, so the server can write the same label the
- * browser will. Readers on UTC have no such cookie.
+ * browser will. Readers on UTC have no such cookie: it is removed when a
+ * reader goes back to UTC.
  */
 
-import { cookieString, decodeCookieValue, readCookie } from "./cookie-text";
+import { cookieString, decodeCookieValue, expiredCookieString, readCookie } from "./cookie-text";
 
 export const ZONE_COOKIE = "pref_zone";
 
@@ -53,5 +54,18 @@ export function rememberZone(): void {
     });
   } catch {
     // No cookie; the server writes "Local" and the page corrects it after loading.
+  }
+}
+
+/** Remove the zone cookie. Called for a reader on UTC, whose clock needs no zone. */
+export function forgetZone(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (readCookie(window.document.cookie, ZONE_COOKIE) === null) return;
+    window.document.cookie = expiredCookieString(ZONE_COOKIE, {
+      secure: window.location.protocol === "https:",
+    });
+  } catch {
+    // Cookies are blocked, so there is none to remove.
   }
 }
