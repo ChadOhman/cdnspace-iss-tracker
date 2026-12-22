@@ -2,9 +2,8 @@
  * The reader's language, kept in this browser so it is still set on their
  * next visit.
  *
- * The server always sends English first: it cannot see what is stored here.
- * A returning French reader therefore sees English for a moment before the
- * page switches.
+ * It is mirrored into a cookie so the server can send the page in that
+ * language from the start.
  */
 
 import type { Locale } from "./i18n";
@@ -13,9 +12,11 @@ import { createStoredChoice } from "./stored-choice";
 export const LOCALES: readonly Locale[] = ["en", "fr"];
 export const DEFAULT_LOCALE: Locale = "en";
 export const LOCALE_STORAGE_KEY = "preferences.locale";
+export const LOCALE_COOKIE = "pref_locale";
 
 const choice = createStoredChoice<Locale>({
   key: LOCALE_STORAGE_KEY,
+  cookie: LOCALE_COOKIE,
   values: LOCALES,
   fallback: DEFAULT_LOCALE,
 });

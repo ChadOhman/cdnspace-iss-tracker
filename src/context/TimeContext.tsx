@@ -6,11 +6,13 @@ import {
   useState,
   useRef,
   useCallback,
+  useEffect,
   useMemo,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { DEFAULT_CLOCK, readStoredClock, storeClock, subscribeClock, type ClockFormat } from "@/lib/clock-store";
+import { browserZone, rememberZone, zoneLabel } from "@/lib/time-zone";
 import type { PlaybackSpeed } from "@/lib/types";
 import { createReplayClock, replayTimeMs, withMode, withSpeed, jumpedTo, type ReplayClock } from "@/lib/replay-clock";
 
@@ -49,13 +51,30 @@ interface TimeContextValue {
 const TimeContext = createContext<TimeContextValue | null>(null);
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
+const subscribeNever = () => () => {};
 
-export function TimeProvider({ children }: { children: ReactNode }) {
+export function TimeProvider({
+  children,
+  initialClock = DEFAULT_CLOCK,
+  initialZone = null,
+}: {
+  children: ReactNode;
+  /** The clock the server rendered with, from the reader's cookie. */
+  initialClock?: ClockFormat;
+  /** The reader's time zone name from their cookie, for the label beside a local clock. */
+  initialZone?: string | null;
+}) {
   const [mode, setModeState] = useState<TimeMode>("LIVE");
   const [playbackSpeed, setPlaybackSpeedState] = useState<PlaybackSpeed>(1);
-  // The saved choice. The server cannot see it, so the first render is in
-  // UTC and the page switches as soon as it is running.
-  const savedClock = useSyncExternalStore(subscribeClock, readStoredClock, () => DEFAULT_CLOCK);
+  // The saved choice. The first render, on the server and while the page
+  // starts, uses what the server read from the cookie, so the two match.
+  const savedClock = useSyncExternalStore(subscribeClock, readStoredClock, () => initialClock);
+  // Only the browser knows the reader's zone. The server labels a local clock
+  // from the zone cookie, and the page corrects the label if the zone differs.
+  const zone = useSyncExternalStore(subscribeNever, browserZone, () => initialZone);
+  useEffect(() => {
+    if (savedClock === "local") rememberZone();
+  }, [savedClock]);
   const [pageClockFormat, setPageClockFormat] = useState<ClockFormat | null>(null);
   const clockFormat = pageClockFormat ?? savedClock;
   const setClockFormat = useCallback((fmt: ClockFormat) => {
@@ -120,10 +139,7 @@ export function TimeProvider({ children }: { children: ReactNode }) {
     [clockFormat, formatTime]
   );
 
-  const clockLabel =
-    clockFormat === "utc"
-      ? "UTC"
-      : (Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop()?.replace(/_/g, " ") ?? "Local");
+  const clockLabel = clockFormat === "utc" ? "UTC" : zoneLabel(zone);
 
   // Memoised so consumers re-render only when one of these values changes.
   const value = useMemo<TimeContextValue>(

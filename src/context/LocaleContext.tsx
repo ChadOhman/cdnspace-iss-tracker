@@ -18,10 +18,18 @@ interface LocaleContextValue {
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
-export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  // The saved choice. The server cannot see it, so the first render is in the
-  // default language and the page switches as soon as it is running.
-  const saved = useSyncExternalStore(subscribeLocale, readStoredLocale, () => DEFAULT_LOCALE);
+export function LocaleProvider({
+  children,
+  initialLocale = DEFAULT_LOCALE,
+}: {
+  children: React.ReactNode;
+  /** The language the server rendered in, from the reader's cookie. */
+  initialLocale?: Locale;
+}) {
+  // The saved choice. The first render, on the server and while the page
+  // starts, uses what the server read from the cookie, so the two match. If
+  // the browser's own storage says otherwise the page switches once running.
+  const saved = useSyncExternalStore(subscribeLocale, readStoredLocale, () => initialLocale);
   const [pageLocale, setPageLocale] = useState<Locale | null>(null);
   const locale = pageLocale ?? saved;
 
@@ -30,8 +38,8 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     storeLocale(next);
   }, []);
 
-  // The server sends the page in English and says so on the document. When the
-  // reader switches language the document has to follow: screen readers pick
+  // The server says on the document which language it sent. When the reader
+  // switches language the document has to follow: screen readers pick
   // their pronunciation from this attribute, and browsers use it to decide
   // whether to offer a translation.
   useEffect(() => {
