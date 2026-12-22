@@ -6,12 +6,21 @@
  * and rejects any element set whose epoch is in the future or too old.
  */
 
-import { CELESTRAK_TLE_URL } from "@/lib/constants";
+import { CELESTRAK_TLE_URL, TLE_POLL_INTERVAL_MS } from "@/lib/constants";
 
 export interface TleData {
   line1: string;
   line2: string;
 }
+
+/** An element set together with when it was fetched from a source. */
+export interface TleSnapshot {
+  tle: TleData;
+  fetchedAt: number;
+}
+
+/** How long to wait for the saved snapshot at startup before fetching instead. */
+const SAVED_SNAPSHOT_WAIT_MS = 2000;
 
 const USER_AGENT = "ISS-Tracker/1.0 (https://iss.cdnspace.ca; contact@cdnspace.ca)";
 
@@ -80,6 +89,8 @@ export function checkTleEpoch(tle: TleData, nowMs: number): TleProblem | null {
 interface TleState {
   /** The most recently accepted element set. */
   current: TleData | null;
+  /** When `current` was fetched from a source; null if it is only a fallback. */
+  fetchedAt: number | null;
   /** A poll that is still running, so concurrent callers share one fetch. */
   inFlight: Promise<TleData | null> | null;
 }
@@ -88,12 +99,101 @@ const globalTle = globalThis as typeof globalThis & {
 };
 const tleState: TleState = (globalTle.__issTrackerTle ??= {
   current: null,
+  fetchedAt: null,
   inFlight: null,
 });
+// A state object created by an older build (dev hot reload) lacks newer fields.
+tleState.fetchedAt ??= null;
 
 /** Returns the cached TLE without triggering a network request. */
 export function getCurrentTle(): TleData | null {
   return tleState.current;
+}
+
+/**
+ * The cached set with the time it was fetched, or null when there is no set
+ * or the cached one did not come from a successful fetch.
+ */
+export function getTleSnapshot(): TleSnapshot | null {
+  if (!tleState.current || tleState.fetchedAt === null) return null;
+  return { tle: tleState.current, fetchedAt: tleState.fetchedAt };
+}
+
+/**
+ * Can a snapshot saved before a restart stand in for a fresh fetch? Only if
+ * it was fetched less than `maxAgeMs` ago, is a well-formed ISS set, and its
+ * epoch is still usable.
+ */
+export function isReusableSnapshot(
+  saved: TleSnapshot | null,
+  nowMs: number,
+  maxAgeMs: number = TLE_POLL_INTERVAL_MS
+): saved is TleSnapshot {
+  if (!saved) return false;
+  const ageMs = nowMs - saved.fetchedAt;
+  if (!(ageMs >= 0 && ageMs < maxAgeMs)) return false;
+  if (!isValidTle(saved.tle?.line1, saved.tle?.line2)) return false;
+  return checkTleEpoch(saved.tle, nowMs) === null;
+}
+
+/**
+ * Get the first element set after the server starts.
+ *
+ * Every restart used to fetch from the sources again. A run of deploys
+ * therefore became a run of requests minutes apart, and CelesTrak answered
+ * those with 403 (Dec 2026). The sources publish a new set every few hours
+ * at most, so a set fetched under one poll interval ago is as good as a new
+ * fetch: `loadSaved` supplies the snapshot saved before the restart and it is
+ * reused when isReusableSnapshot allows. Otherwise, or if loading it fails or
+ * is slow, this fetches as pollTle does.
+ *
+ * It shares the in-flight slot with pollTle, so a request that arrives while
+ * the server is starting waits for this and does not start a fetch of its own.
+ */
+export function startTle(
+  loadSaved: () => Promise<TleSnapshot | null>,
+  maxAgeMs: number = TLE_POLL_INTERVAL_MS
+): Promise<TleData | null> {
+  tleState.inFlight ??= restoreOrFetch(loadSaved, maxAgeMs).finally(() => {
+    tleState.inFlight = null;
+  });
+  return tleState.inFlight;
+}
+
+async function restoreOrFetch(
+  loadSaved: () => Promise<TleSnapshot | null>,
+  maxAgeMs: number
+): Promise<TleData | null> {
+  if (tleState.current === null) {
+    const saved = await loadWithin(loadSaved, SAVED_SNAPSHOT_WAIT_MS);
+    const now = Date.now();
+    if (isReusableSnapshot(saved, now, maxAgeMs)) {
+      tleState.current = saved.tle;
+      tleState.fetchedAt = saved.fetchedAt;
+      const minutes = Math.round((now - saved.fetchedAt) / 60_000);
+      console.log(`[tle] Reusing the TLE fetched ${minutes} min ago, no fetch needed`);
+      return tleState.current;
+    }
+  }
+  return fetchBestTle();
+}
+
+/** Resolve to what `load` gives, or to null if it fails or takes too long. */
+async function loadWithin(
+  load: () => Promise<TleSnapshot | null>,
+  limitMs: number
+): Promise<TleSnapshot | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooSlow = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), limitMs);
+  });
+  try {
+    return await Promise.race([load(), tooSlow]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -132,6 +232,7 @@ async function fetchBestTle(): Promise<TleData | null> {
     }
 
     tleState.current = result;
+    tleState.fetchedAt = Date.now();
     console.log(`[tle] Fetched TLE from ${host}`);
     return tleState.current;
   }
@@ -151,6 +252,8 @@ async function fetchBestTle(): Promise<TleData | null> {
       `[tle] No source returned a usable TLE — falling back to the closest epoch available (${new Date(tleEpochToMs(best.line1)).toISOString()}); position may be inaccurate`
     );
   }
+  // A set that no source just confirmed keeps its old fetch time, or has none.
+  if (best !== tleState.current) tleState.fetchedAt = null;
   tleState.current = best;
   return tleState.current;
 }
@@ -158,6 +261,7 @@ async function fetchBestTle(): Promise<TleData | null> {
 /** Test hook: forget the cached TLE. */
 export function resetTleCacheForTests(): void {
   tleState.current = null;
+  tleState.fetchedAt = null;
   tleState.inFlight = null;
 }
 
