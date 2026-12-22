@@ -5,12 +5,12 @@
 
 import { afterEach, beforeEach, describe, it, expect } from "@jest/globals";
 import { fakeBrowser, noBrowser } from "../testing/fake-browser";
-import { COOKIE_MAX_AGE_SECONDS, cookieString, decodeCookieValue, readCookie } from "../cookie-text";
+import { COOKIE_MAX_AGE_SECONDS, cookieString, decodeCookieValue, expiredCookieString, readCookie } from "../cookie-text";
 import { CLOCK_COOKIE } from "../clock-store";
 import { LOCALE_COOKIE } from "../locale-store";
 import { PREFERENCE_COOKIES, preferencesFromCookies } from "../server-preferences";
 import { createStoredChoice } from "../stored-choice";
-import { ZONE_COOKIE, browserZone, parseZone, rememberZone, zoneLabel } from "../time-zone";
+import { ZONE_COOKIE, browserZone, forgetZone, parseZone, rememberZone, zoneLabel } from "../time-zone";
 import { UNITS_COOKIE } from "../units-store";
 
 const cookiesOf = (jar: Record<string, string>) => (name: string) => jar[name];
@@ -45,6 +45,15 @@ describe("cookieString", () => {
   it("encodes a value that could not otherwise sit in a cookie", () => {
     const text = cookieString("pref_zone", "America/Argentina/Buenos_Aires", { secure: true });
     expect(text.startsWith("pref_zone=America%2FArgentina%2FBuenos_Aires; ")).toBe(true);
+  });
+});
+
+describe("expiredCookieString", () => {
+  it("removes a cookie on the same path it was saved on", () => {
+    expect(expiredCookieString("pref_zone", { secure: true })).toBe(
+      "pref_zone=; Path=/; Max-Age=0; SameSite=Lax; Secure"
+    );
+    expect(expiredCookieString("pref_zone", { secure: false })).toBe("pref_zone=; Path=/; Max-Age=0; SameSite=Lax");
   });
 });
 
@@ -248,5 +257,35 @@ describe("the time zone label", () => {
   it("does not throw where cookies are blocked", () => {
     fakeBrowser({ cookiesBlocked: true });
     expect(() => rememberZone()).not.toThrow();
+    expect(() => forgetZone()).not.toThrow();
+  });
+
+  it("removes the zone cookie for a reader back on UTC", () => {
+    const browser = fakeBrowser();
+    rememberZone();
+    expect(browser.cookies.has(ZONE_COOKIE)).toBe(true);
+    forgetZone();
+    expect(browser.cookies.has(ZONE_COOKIE)).toBe(false);
+    expect(browser.cookieWrites[1]).toBe(`${ZONE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax; Secure`);
+  });
+
+  it("removes a zone cookie left by an earlier version, and leaves the other cookies alone", () => {
+    const browser = fakeBrowser();
+    browser.cookies.set(ZONE_COOKIE, "America%2FRankin_Inlet");
+    browser.cookies.set(CLOCK_COOKIE, "utc");
+    browser.cookies.set(LOCALE_COOKIE, "fr");
+    forgetZone();
+    expect([...browser.cookies.keys()].sort()).toEqual([CLOCK_COOKIE, LOCALE_COOKIE]);
+  });
+
+  it("writes nothing when there is no zone cookie to remove", () => {
+    const browser = fakeBrowser();
+    forgetZone();
+    forgetZone();
+    expect(browser.cookieWrites).toEqual([]);
+  });
+
+  it("does nothing on the server", () => {
+    expect(() => forgetZone()).not.toThrow();
   });
 });

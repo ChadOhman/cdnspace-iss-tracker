@@ -38,7 +38,10 @@ export function fakeBrowser({
         cookieWrites.push(text);
         const pair = text.split(";")[0];
         const eq = pair.indexOf("=");
-        cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+        const name = pair.slice(0, eq).trim();
+        // A cookie written with no time left to live is removed, as in a browser.
+        if (/;\s*Max-Age=0\s*(;|$)/i.test(text)) cookies.delete(name);
+        else cookies.set(name, pair.slice(eq + 1).trim());
       },
     },
     localStorage: {

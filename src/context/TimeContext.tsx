@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { DEFAULT_CLOCK, readStoredClock, storeClock, subscribeClock, type ClockFormat } from "@/lib/clock-store";
-import { browserZone, rememberZone, zoneLabel } from "@/lib/time-zone";
+import { browserZone, forgetZone, rememberZone, zoneLabel } from "@/lib/time-zone";
 import type { PlaybackSpeed } from "@/lib/types";
 import { createReplayClock, replayTimeMs, withMode, withSpeed, jumpedTo, type ReplayClock } from "@/lib/replay-clock";
 
@@ -72,8 +72,10 @@ export function TimeProvider({
   // Only the browser knows the reader's zone. The server labels a local clock
   // from the zone cookie, and the page corrects the label if the zone differs.
   const zone = useSyncExternalStore(subscribeNever, browserZone, () => initialZone);
+  // The zone cookie exists only while the reader's own choice is local time.
   useEffect(() => {
     if (savedClock === "local") rememberZone();
+    else forgetZone();
   }, [savedClock]);
   const [pageClockFormat, setPageClockFormat] = useState<ClockFormat | null>(null);
   const clockFormat = pageClockFormat ?? savedClock;

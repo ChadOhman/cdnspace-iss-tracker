@@ -21,6 +21,13 @@ export function cookieString(name: string, value: string, { secure }: { secure: 
   return parts.join("; ");
 }
 
+/** The text to assign to `document.cookie` to remove a cookie saved with `cookieString`. */
+export function expiredCookieString(name: string, { secure }: { secure: boolean }): string {
+  const parts = [`${name}=`, "Path=/", "Max-Age=0", "SameSite=Lax"];
+  if (secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
 /** One cookie's value out of `document.cookie`, or null when it is not there. */
 export function readCookie(cookies: string | null | undefined, name: string): string | null {
   if (!cookies) return null;
