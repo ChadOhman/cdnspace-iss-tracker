@@ -252,3 +252,144 @@ button.nx-glance-item:focus-visible { outline: 2px solid var(--nx-accent); outli
   .nx-wide-only { display: none; }
   .nx-filters, .nx-filters .nx-input { width: 100%; }
 }
+
+/* ── Wall display (/next/display) ───────────────────────────────────────────
+   A fixed-shape stage scaled to the screen: every size is a number of design
+   pixels times --u. Landscape is drawn on 1920×1080, portrait on 750×1560, so
+   type is the same share of the screen on a 720p TV and a 4K one. The floor
+   keeps it legible on a small window, which then scrolls. */
+.nxd {
+  --u: max(0.4px, min(100vw / 1920, 100vh / 1080));
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  overflow: hidden;
+  background: #05080c;
+  color: var(--nx-text);
+}
+html:has(.nxd) .support-prompt { display: none !important; }
+.nxd.nxd-idle, .nxd.nxd-idle * { cursor: none !important; }
+.nxd-stage { flex: none; margin: auto; box-sizing: border-box; width: calc(1920 * var(--u)); height: calc(1080 * var(--u)); padding: calc(48 * var(--u)); display: flex; flex-direction: column; gap: calc(32 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1.25; }
+
+.nxd-controls { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; gap: 8px; transition: opacity 0.2s; }
+.nxd-idle .nxd-controls:not(:focus-within) { opacity: 0; pointer-events: none; }
+
+.nxd-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: calc(32 * var(--u)); min-height: calc(64 * var(--u)); }
+.nxd-brand { display: flex; align-items: center; gap: calc(20 * var(--u)); min-width: 0; color: var(--nx-accent); }
+.nxd-brand svg { flex: none; width: calc(44 * var(--u)); height: calc(44 * var(--u)); }
+.nxd-title { margin: 0; font-size: calc(34 * var(--u)); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; color: var(--nx-text); }
+.nxd-scenes { display: flex; align-items: flex-start; gap: calc(28 * var(--u)); }
+.nxd-scene { background: none; border: 0; padding: calc(6 * var(--u)) 0; display: flex; flex-direction: column; gap: calc(8 * var(--u)); color: var(--nx-dim); font-size: calc(24 * var(--u)); font-weight: 600; white-space: nowrap; }
+.nxd-scene[aria-current="true"] { color: var(--nx-text); }
+/* On a small touch screen the labels are short: widen the target without moving anything. */
+@media (pointer: coarse) {
+  .nxd-scene { position: relative; }
+  .nxd-scene::after { content: ""; position: absolute; inset: -4px -6px -14px; }
+}
+.nxd-progress { display: block; height: calc(4 * var(--u)); border-radius: calc(2 * var(--u)); overflow: hidden; }
+.nxd-scene[aria-current="true"] .nxd-progress { background: var(--nx-line); }
+.nxd-progress > span { display: block; width: 100%; height: 100%; background: var(--nx-accent); transform-origin: left center; animation: nxd-fill linear both; }
+.nxd-progress-held > span { animation: none; background: var(--nx-amber); }
+@keyframes nxd-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .nxd-progress > span { animation: none; }
+  .nxd-controls { transition: none; }
+}
+.nxd-header-end { display: flex; align-items: center; justify-content: flex-end; gap: calc(24 * var(--u)); min-width: 0; }
+/* Stacked beside the clock: the longest wording (French, telemetry paused) still fits the row. */
+.nxd-statuses { display: flex; flex-direction: column; align-items: flex-end; gap: calc(4 * var(--u)); min-width: 0; }
+.nxd-status { display: inline-flex; align-items: center; gap: calc(10 * var(--u)); font-size: calc(22 * var(--u)); color: var(--nx-muted); white-space: nowrap; }
+.nxd-status .nx-dot { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+/* `.nx button` resets the family, so these need the extra weight. */
+.nxd button.nxd-clock { background: none; border: 0; padding: 0; color: var(--nx-text); font: 600 calc(40 * var(--u)) / 1 var(--nx-mono); white-space: nowrap; }
+.nxd-clock small { font-size: calc(24 * var(--u)); font-weight: 500; color: var(--nx-muted); }
+
+.nxd-body { flex: 1; min-height: 0; display: flex; align-items: center; gap: calc(48 * var(--u)); }
+.nxd-map { --map-ratio: 2; flex: 0 0 calc(1180 * var(--u)); min-width: 0; display: flex; flex-direction: column; gap: calc(16 * var(--u)); }
+/* Nobody can reach the zoom buttons on a wall. */
+.nxd .leaflet-control-zoom { display: none; }
+.nxd-legend { margin: 0; display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)) calc(36 * var(--u)); font-size: calc(22 * var(--u)); color: var(--nx-muted); }
+.nxd-legend > span { display: inline-flex; align-items: center; gap: calc(12 * var(--u)); white-space: nowrap; }
+.nxd-key-dot { width: calc(18 * var(--u)); height: calc(18 * var(--u)); box-sizing: border-box; border-radius: 50%; background: #ff3d3d; border: calc(2 * var(--u)) solid #fff; }
+.nxd-key-line { width: calc(40 * var(--u)); border-top: calc(4 * var(--u)) solid #ffd600; }
+.nxd-key-dashed { border-top-style: dashed; }
+.nxd-key-sun { width: calc(18 * var(--u)); height: calc(18 * var(--u)); border-radius: 50%; background: var(--nx-amber); box-shadow: 0 0 calc(8 * var(--u)) var(--nx-amber); }
+
+.nxd-panel { flex: 1; align-self: stretch; min-width: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: calc(28 * var(--u)); }
+.nxd-block { display: flex; flex-direction: column; gap: calc(8 * var(--u)); min-width: 0; }
+.nxd-kicker { font-size: calc(22 * var(--u)); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--nx-dim); }
+.nxd-big { font-size: calc(52 * var(--u)); font-weight: 700; line-height: 1.08; letter-spacing: -0.02em; }
+.nxd-big.nx-mono { font-size: calc(46 * var(--u)); white-space: nowrap; }
+.nxd-figures { display: flex; flex-wrap: wrap; gap: calc(16 * var(--u)) calc(40 * var(--u)); }
+.nxd-figure { display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
+.nxd-figure-label { color: var(--nx-dim); }
+.nxd-figure-value { font: 600 calc(60 * var(--u)) / 1 var(--nx-mono); white-space: nowrap; }
+.nxd-figure-value small { font-size: calc(28 * var(--u)); font-weight: 500; color: var(--nx-muted); }
+.nxd-light { font-size: calc(32 * var(--u)); font-weight: 600; }
+.nxd-line { margin: 0; font-size: calc(26 * var(--u)); color: var(--nx-muted); }
+.nxd-line b { font-weight: 600; color: var(--nx-text); }
+.nxd-fine { font-size: calc(20 * var(--u)); color: var(--nx-dim); }
+.nxd-amber { color: var(--nx-amber); }
+.nxd-accent { color: var(--nx-accent); }
+.nxd-muted { color: var(--nx-muted); }
+.nxd-nowrap { white-space: nowrap; }
+
+.nxd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.nxd-row { display: flex; align-items: center; gap: calc(18 * var(--u)); padding: calc(11 * var(--u)) 0; border-bottom: calc(2 * var(--u)) solid var(--nx-line); min-width: 0; }
+.nxd-row:last-child { border-bottom: 0; }
+.nxd-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nxd-row-name { font-size: calc(28 * var(--u)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxd-row-sub { font-size: calc(20 * var(--u)); color: var(--nx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxd-row-end { font: 500 calc(22 * var(--u)) var(--nx-mono); color: var(--nx-muted); white-space: nowrap; }
+.nxd-list-dense .nxd-row { padding: calc(7 * var(--u)) 0; }
+.nxd-list-dense .nxd-row-name { font-size: calc(25 * var(--u)); }
+.nxd-list-dense .nxd-row-sub { display: none; }
+.nxd-flag { flex: none; display: inline-flex; }
+.nxd-flag > * { width: calc(36 * var(--u)) !important; height: calc(24 * var(--u)) !important; font-size: calc(14 * var(--u)) !important; }
+.nxd-flags { display: inline-flex; align-items: center; gap: calc(6 * var(--u)); }
+
+.nxd-callout { border: calc(2 * var(--u)) solid var(--nx-accent); background: #0b1c26; border-radius: calc(16 * var(--u)); padding: calc(22 * var(--u)) calc(24 * var(--u)); display: flex; flex-direction: column; align-items: flex-start; gap: calc(8 * var(--u)); }
+.nxd-callout-big { font-size: calc(40 * var(--u)); font-weight: 700; line-height: 1.1; }
+.nxd-action { min-height: 44px; padding: 0 calc(20 * var(--u)); border-radius: calc(12 * var(--u)); border: calc(2 * var(--u)) solid var(--nx-accent); background: var(--nx-accent-bg); color: var(--nx-accent); font-size: calc(24 * var(--u)); font-weight: 600; }
+
+.nxd .nx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(14 * var(--u)); }
+.nxd .nx-tile { padding: calc(14 * var(--u)) calc(16 * var(--u)); border-radius: calc(14 * var(--u)); gap: calc(4 * var(--u)); }
+.nxd .nx-tile .nx-label { font-size: calc(18 * var(--u)); }
+.nxd .nx-tile-value { font-size: calc(30 * var(--u)); }
+.nxd .nx-tile .nx-sub { font-size: calc(19 * var(--u)); }
+
+.nxd-footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--u)) calc(40 * var(--u)); padding-top: calc(24 * var(--u)); border-top: calc(2 * var(--u)) solid var(--nx-line); font-size: calc(28 * var(--u)); }
+.nxd-footer > div { display: flex; align-items: center; gap: calc(14 * var(--u)); min-width: 0; }
+.nxd-footer b { font-weight: 700; }
+.nxd-event { flex: 0 1 auto; }
+.nxd-event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxd-url { flex: none; font: 600 calc(26 * var(--u)) var(--nx-mono); color: var(--nx-accent); }
+
+@media (max-aspect-ratio: 1/1) {
+  .nxd { --u: max(0.4px, min(100vw / 750, 100vh / 1560)); }
+  .nxd-stage { width: calc(750 * var(--u)); height: calc(1560 * var(--u)); padding: calc(32 * var(--u)); gap: calc(24 * var(--u)); }
+  /* Three rows: name and clock, the scenes, then the status line. */
+  .nxd-header { flex-wrap: wrap; gap: calc(10 * var(--u)) calc(24 * var(--u)); min-height: 0; }
+  .nxd-header-end { display: contents; }
+  .nxd-brand { gap: calc(14 * var(--u)); }
+  .nxd-brand svg { width: calc(36 * var(--u)); height: calc(36 * var(--u)); }
+  .nxd-title { font-size: calc(26 * var(--u)); }
+  .nxd button.nxd-clock { order: 2; font-size: calc(30 * var(--u)); }
+  .nxd-clock small { font-size: calc(20 * var(--u)); }
+  .nxd-scenes { order: 3; width: 100%; gap: calc(24 * var(--u)); }
+  .nxd-statuses { order: 4; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: calc(4 * var(--u)) calc(20 * var(--u)); }
+  .nxd-status { font-size: calc(20 * var(--u)); }
+  .nxd-body { flex-direction: column; align-items: stretch; gap: calc(24 * var(--u)); }
+  .nxd-map { --map-ratio: 2; flex: none; }
+  .nxd-panel { gap: calc(22 * var(--u)); }
+  .nxd-row { padding: calc(9 * var(--u)) 0; }
+  .nxd-footer { flex-wrap: wrap; font-size: calc(24 * var(--u)); }
+}
+/* A window too small for the floor size scrolls instead of clipping. */
+@media (min-aspect-ratio: 1001/1000) and (max-width: 767px),
+  (min-aspect-ratio: 1001/1000) and (max-height: 431px),
+  (max-aspect-ratio: 1/1) and (max-width: 299px),
+  (max-aspect-ratio: 1/1) and (max-height: 623px) {
+  .nxd { overflow: auto; }
+}

@@ -11,6 +11,8 @@ export function BuyMeACoffee() {
 
   return (
     <div
+      // Named so the wall display can hide it: nobody can tap a wall.
+      className="support-prompt"
       style={{
         position: "fixed",
         bottom: 44,
