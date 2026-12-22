@@ -9,7 +9,7 @@
 import { CHANNEL_CATALOG } from "@/lib/telemetry/channel-catalog";
 import type { LightstreamerChannel } from "@/lib/types";
 
-export type SampleScenario = "quiet" | "spacewalk";
+export type SampleScenario = "quiet" | "spacewalk" | "arrival";
 
 const QUIET: Record<string, string> = {
   // Power
@@ -45,6 +45,26 @@ const QUIET: Record<string, string> = {
   AIRLOCK000049: "758.4", AIRLOCK000054: "759.1", AIRLOCK000047: "0",
   AIRLOCK000050: "0", AIRLOCK000051: "1", AIRLOCK000052: "0",
   AIRLOCK000055: "2389", AIRLOCK000056: "861", AIRLOCK000057: "2103",
+  // Rotary joints and cabin air units
+  S0000001: "12.4", S0000002: "-8.9", S0000006: "5", S0000007: "5", S0000008: "5", S0000009: "5",
+  NODE2000003: "5", NODE3000018: "5", USLAB000064: "5", USLAB000065: "4",
+  // Guidance sources, torques, rate errors, gyro health
+  USLAB000013: "1", USLAB000014: "1", USLAB000015: "4", USLAB000016: "1", USLAB000017: "0", USLAB000086: "1",
+  USLAB000006: "0.4", USLAB000007: "-1.2", USLAB000008: "0.7",
+  USLAB000025: "0.0003", USLAB000026: "-0.0001", USLAB000027: "0.0002",
+  USLAB000045: "24.1", USLAB000046: "23.2", USLAB000047: "25.0", USLAB000048: "23.9",
+  USLAB000049: "24.6", USLAB000050: "23.5", USLAB000051: "24.3", USLAB000052: "23.1",
+  Z1000001: "0.012", Z1000002: "0.010", Z1000003: "0.014", Z1000004: "0.011",
+  Z1000005: "0.41", Z1000006: "0.39", Z1000007: "0.43", Z1000008: "0.40",
+  // Antennas, audio and video routing
+  S1000004: "112.4", S1000005: "31.0", P1000004: "-64.2", P1000005: "18.7", P1000007: "0",
+  Z1000014: "42.6", Z1000015: "-7.3",
+  USLAB000092: "1", USLAB000093: "1", USLAB000094: "0", USLAB000095: "37", USLAB000096: "68", USLAB000101: "1",
+  // Canadarm2 base and tip, mobile transporter
+  CSASSRMS002: "7", CSASSRMS003: "0", CSASSRMS011: "0", CSAMT000001: "1540",
+  // Russian segment: standard mode, gyros in control, three ports occupied
+  RUSSEG000001: "7", RUSSEG000021: "1", RUSSEG000025: "2",
+  RUSSEG000014: "1", RUSSEG000015: "1", RUSSEG000018: "1", RUSSEG000020: "1",
 };
 
 /** A spacewalk being prepared: crew lock part-way down, two suits and the chargers in use. */
@@ -57,6 +77,21 @@ const SPACEWALK: Record<string, string> = {
   AIRLOCK000029: "2", AIRLOCK000030: "1", AIRLOCK000031: "6",
   // One flagged computer and a processor at rest, to exercise the warning styles
   USLAB000071: "1", NODE3000004: "32",
+  // Russian segment in spacewalk mode, UHF voice radios on
+  RUSSEG000001: "5", USLAB000099: "1", USLAB000100: "1",
+};
+
+/**
+ * A spacecraft on approach, with a few off-normal values added to exercise the
+ * alarm, warning and Kurs layouts. Not a realistic combination.
+ */
+const ARRIVAL: Record<string, string> = {
+  RUSSEG000001: "4", USLAB000086: "8", RUSSEG000012: "1",
+  RUSSEG000002: "1", RUSSEG000008: "1", RUSSEG000009: "1", RUSSEG000010: "1",
+  RUSSEG000005: "1250", RUSSEG000006: "-0.45",
+  USLAB000009: "11867", USLAB000010: "62.0", USLAB000042: "3",
+  NODE2000003: "2", S0000008: "4", USLAB000056: "41",
+  CSASSRMS002: "4", CSASSRMS011: "2",
 };
 
 /** Every subscribed channel with a sample value; unlisted channels read "0". */
@@ -64,7 +99,8 @@ export function sampleChannels(
   scenario: SampleScenario = "quiet",
   now: number = Date.now()
 ): Record<string, LightstreamerChannel> {
-  const values = scenario === "spacewalk" ? { ...QUIET, ...SPACEWALK } : QUIET;
+  const extra = scenario === "spacewalk" ? SPACEWALK : scenario === "arrival" ? ARRIVAL : {};
+  const values = { ...QUIET, ...extra };
   const channels: Record<string, LightstreamerChannel> = {};
   for (const { id } of CHANNEL_CATALOG) {
     channels[id] = { value: values[id] ?? "0", status: "24", timestamp: now };

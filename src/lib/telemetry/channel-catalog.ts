@@ -4,6 +4,9 @@
  *
  * Derived from the annotated TELEMETRY_IDS list in lightstreamer-client.ts, with
  * a few NASA abbreviations spelled out.
+ * The solar array power channels are numbered 1 and 2 per array rather than
+ * given NASA's names (1A to 4B): the source list named two different channels
+ * "2B", and the right names have not been confirmed.
  * A test fails if a subscribed channel is missing here, or the other way round.
  */
 
@@ -33,28 +36,28 @@ export interface ChannelInfo {
 
 export const CHANNEL_CATALOG: readonly ChannelInfo[] = [
   { id: "USLAB000058", label: "Total power generation", unit: "kW", group: "power" },
-  { id: "P4000001", label: "P4 2B channel voltage", unit: "V", group: "power" },
-  { id: "P4000002", label: "P4 2B channel current", unit: "A", group: "power" },
-  { id: "P4000004", label: "P4 4B channel voltage", unit: "V", group: "power" },
-  { id: "P4000005", label: "P4 4B channel current", unit: "A", group: "power" },
+  { id: "P4000001", label: "P4 array channel 1 voltage", unit: "V", group: "power" },
+  { id: "P4000002", label: "P4 array channel 1 current", unit: "A", group: "power" },
+  { id: "P4000004", label: "P4 array channel 2 voltage", unit: "V", group: "power" },
+  { id: "P4000005", label: "P4 array channel 2 current", unit: "A", group: "power" },
   { id: "P4000007", label: "P4 BGA rotation", unit: "deg", group: "power" },
   { id: "P4000008", label: "P4 BGA incidence", unit: "deg", group: "power" },
-  { id: "P6000001", label: "P6 2B channel voltage", unit: "V", group: "power" },
-  { id: "P6000002", label: "P6 2B channel current", unit: "A", group: "power" },
-  { id: "P6000004", label: "P6 4B channel voltage", unit: "V", group: "power" },
-  { id: "P6000005", label: "P6 4B channel current", unit: "A", group: "power" },
+  { id: "P6000001", label: "P6 array channel 1 voltage", unit: "V", group: "power" },
+  { id: "P6000002", label: "P6 array channel 1 current", unit: "A", group: "power" },
+  { id: "P6000004", label: "P6 array channel 2 voltage", unit: "V", group: "power" },
+  { id: "P6000005", label: "P6 array channel 2 current", unit: "A", group: "power" },
   { id: "P6000007", label: "P6 BGA rotation", unit: "deg", group: "power" },
   { id: "P6000008", label: "P6 BGA incidence", unit: "deg", group: "power" },
-  { id: "S4000001", label: "S4 2A channel voltage", unit: "V", group: "power" },
-  { id: "S4000002", label: "S4 2A channel current", unit: "A", group: "power" },
-  { id: "S4000004", label: "S4 4A channel voltage", unit: "V", group: "power" },
-  { id: "S4000005", label: "S4 4A channel current", unit: "A", group: "power" },
+  { id: "S4000001", label: "S4 array channel 1 voltage", unit: "V", group: "power" },
+  { id: "S4000002", label: "S4 array channel 1 current", unit: "A", group: "power" },
+  { id: "S4000004", label: "S4 array channel 2 voltage", unit: "V", group: "power" },
+  { id: "S4000005", label: "S4 array channel 2 current", unit: "A", group: "power" },
   { id: "S4000007", label: "S4 BGA rotation", unit: "deg", group: "power" },
   { id: "S4000008", label: "S4 BGA incidence", unit: "deg", group: "power" },
-  { id: "S6000001", label: "S6 2A channel voltage", unit: "V", group: "power" },
-  { id: "S6000002", label: "S6 2A channel current", unit: "A", group: "power" },
-  { id: "S6000004", label: "S6 4A channel voltage", unit: "V", group: "power" },
-  { id: "S6000005", label: "S6 4A channel current", unit: "A", group: "power" },
+  { id: "S6000001", label: "S6 array channel 1 voltage", unit: "V", group: "power" },
+  { id: "S6000002", label: "S6 array channel 1 current", unit: "A", group: "power" },
+  { id: "S6000004", label: "S6 array channel 2 voltage", unit: "V", group: "power" },
+  { id: "S6000005", label: "S6 array channel 2 current", unit: "A", group: "power" },
   { id: "S6000007", label: "S6 BGA rotation", unit: "deg", group: "power" },
   { id: "S6000008", label: "S6 BGA incidence", unit: "deg", group: "power" },
   { id: "S0000003", label: "SARJ Starboard angle position", unit: "deg", group: "power" },

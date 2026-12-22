@@ -6,10 +6,20 @@ import { describe, it, expect } from "@jest/globals";
 import { CHANNEL_IDS, deriveTelemetry } from "@/lib/telemetry/lightstreamer-client";
 import { CHANNEL_CATALOG, CHANNEL_GROUPS, channelInfo } from "@/lib/telemetry/channel-catalog";
 import {
+  decodeArmBase,
+  decodeArmEnd,
+  decodeArmTip,
+  decodeCcaa,
   decodeCharger,
   decodeChargerSlot,
+  decodeComputer,
+  decodeJointMode,
   decodeProcessor,
   decodePump,
+  decodeRsAttitudeMode,
+  decodeRsDynamicMode,
+  decodeRsStationMode,
+  judgeGnc,
   decodeValve,
   OGS_STATUS,
   UPA_STATUS,
@@ -18,10 +28,16 @@ import {
 import {
   AIR_SCALE,
   airlockActivity,
+  attitudeTone,
   chamberState,
   chargerSlots,
   co2Tone,
   computerHealth,
+  computersByGroup,
+  coolantTone,
+  momentumPercent,
+  momentumTone,
+  russianSegment,
   isSuitOnStandby,
   scalePercent,
   waterTone,
@@ -129,5 +145,89 @@ describe("readings table values", () => {
     expect(formatReading("160.4")).toBe("160.4");
     expect(formatReading("2.5712890625")).toBe("2.571");
     expect(formatReading("STANDBY")).toBe("STANDBY");
+  });
+});
+
+describe("decoding for the remaining systems", () => {
+  it("names joint and air conditioner states", () => {
+    expect(decodeJointMode("5")).toEqual({ label: "Autotrack", tone: "ok" });
+    expect(decodeJointMode("7").tone).toBe("warn");
+    expect(decodeJointMode("")).toEqual({ label: "—", tone: "none" });
+    expect(decodeCcaa("5").label).toBe("On");
+    expect(decodeCcaa("42")).toEqual({ label: "Code 42", tone: "none" });
+  });
+
+  it("describes Canadarm2", () => {
+    expect(decodeArmBase("4")).toBe("Harmony");
+    expect(decodeArmBase(" ")).toBe("—");
+    expect(decodeArmBase("99")).toBe("Code 99");
+    expect(decodeArmEnd("5")).toBe("End B");
+    expect(decodeArmTip("2")).toEqual({ label: "Captured", tone: "ok" });
+  });
+
+  it("judges guidance values only where it has a rule", () => {
+    expect(judgeGnc("CMG Attitude Control").tone).toBe("ok");
+    expect(judgeGnc("Free Drift").tone).toBe("info");
+    expect(judgeGnc("Russian").tone).toBe("none");
+    expect(judgeGnc("").label).toBe("—");
+  });
+
+  it("decodes Russian segment modes and computers", () => {
+    expect(decodeRsStationMode(7)).toEqual({ label: "Standard", tone: "ok" });
+    expect(decodeRsStationMode(2).tone).toBe("bad");
+    expect(decodeRsStationMode(0)).toEqual({ label: "Code 0", tone: "none" });
+    expect(decodeRsAttitudeMode(1).label).toBe("LVLH SM");
+    expect(decodeRsDynamicMode(7).label).toBe("Free drift");
+    expect(decodeComputer(0, false).label).toBe("OK");
+    expect(decodeComputer(1, false).tone).toBe("warn");
+    expect(decodeComputer(3, false).tone).toBe("bad");
+    expect(decodeComputer(1, true).label).toBe("On");
+    expect(decodeComputer(0, true)).toEqual({ label: "Off", tone: "none" });
+  });
+});
+
+describe("summary rules for the remaining systems", () => {
+  const quiet = deriveTelemetry(sampleChannels("quiet", 0));
+  const arrival = deriveTelemetry(sampleChannels("arrival", 0));
+
+  it("reads gyro momentum and judges it", () => {
+    expect(momentumPercent(quiet)).toBeCloseTo(23.4);
+    expect(momentumTone(23.4)).toBe("ok");
+    expect(momentumTone(62)).toBe("warn");
+    expect(momentumTone(81)).toBe("bad");
+    const noPercent = { ...quiet, attitude: { ...quiet.attitude, momentumPercent: 0 } };
+    expect(momentumPercent(noPercent)).toBeCloseTo((4480 / 19140) * 100);
+  });
+
+  it("lets an alarm outrank momentum on the attitude chip", () => {
+    expect(attitudeTone(quiet)).toBe("ok");
+    expect(attitudeTone(arrival)).toBe("bad");
+  });
+
+  it("judges coolant fill", () => {
+    expect(coolantTone(71)).toBe("none");
+    expect(coolantTone(41)).toBe("warn");
+    expect(coolantTone(12)).toBe("bad");
+  });
+
+  it("reads the Russian segment channels", () => {
+    const rs = russianSegment(quiet);
+    expect(rs.stationMode).toBe(7);
+    expect(rs.kurs.active).toBe(false);
+    expect(rs.ports.filter((p) => p.docked).map((p) => p.key)).toEqual(["smAft", "smNadir", "mrm1"]);
+    expect(rs.hooksClosed).toBe(true);
+
+    const approaching = russianSegment(arrival);
+    expect(approaching.kurs).toMatchObject({ active: true, set1: true, capture: true, rangeM: 1250, failure: false });
+    expect(approaching.kurs.rangeRateMs).toBeCloseTo(-0.45);
+    expect(approaching.dockingFlag).toBe(true);
+  });
+
+  it("groups every computer exactly once, in display order", () => {
+    const groups = computersByGroup(quiet);
+    const count = groups.reduce((sum, g) => sum + g.items.length, 0);
+    expect(count).toBe(quiet.systems.mdms.length);
+    expect(groups[0].group).toBe("cnc");
+    expect(groups.map((g) => g.group)).toContain("pvcu");
   });
 });

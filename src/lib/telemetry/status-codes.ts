@@ -134,3 +134,147 @@ const CHARGER_SLOT: Record<string, DecodedState> = {
 export function decodeChargerSlot(raw: number): DecodedState {
   return decodeFrom(CHARGER_SLOT, raw);
 }
+
+// ─── Rotary joints, cabin air units, Canadarm2, Russian segment, computers ───
+
+const JOINT_MODE: Record<string, DecodedState> = {
+  "1": { label: "Standby", tone: "none" },
+  "4": { label: "Directed position", tone: "info" },
+  "5": { label: "Autotrack", tone: "ok" },
+  "6": { label: "Blind", tone: "info" },
+  "7": { label: "Shutdown", tone: "warn" },
+  "8": { label: "Switchover", tone: "info" },
+};
+
+/** Software mode of a solar (SARJ) or radiator (TRRJ) rotary joint. */
+export function decodeJointMode(raw: string): DecodedState {
+  return decodeFrom(JOINT_MODE, raw ?? "");
+}
+
+const CCAA: Record<string, DecodedState> = {
+  "0": { label: "Reset", tone: "info" },
+  "1": { label: "Drain", tone: "info" },
+  "2": { label: "Dryout", tone: "info" },
+  "3": { label: "EIB off", tone: "none" },
+  "4": { label: "Off", tone: "none" },
+  "5": { label: "On", tone: "ok" },
+  "6": { label: "Startup", tone: "info" },
+  "7": { label: "Test", tone: "info" },
+};
+
+/** Cabin air conditioner (Common Cabin Air Assembly) state. */
+export function decodeCcaa(raw: string): DecodedState {
+  return decodeFrom(CCAA, raw ?? "");
+}
+
+const ARM_BASE: Record<string, string> = {
+  "1": "Destiny",
+  "2": "Tranquility",
+  "4": "Harmony",
+  "7": "Mobile base, fixture 1",
+  "8": "Mobile base, fixture 2",
+  "11": "Mobile base, fixture 3",
+  "13": "Mobile base, fixture 4",
+  "14": "Zarya",
+  "16": "Payload attachment (POA)",
+  "19": "Arm tip",
+  "63": "Undefined",
+};
+
+/** Where Canadarm2 is anchored (CSASSRMS002). */
+export function decodeArmBase(raw: string): string {
+  const key = (raw ?? "").trim();
+  if (!key) return "—";
+  return ARM_BASE[key] ?? `Code ${key}`;
+}
+
+const ARM_END: Record<string, string> = { "0": "End A", "5": "End B" };
+
+/** Which of the arm's two ends is the anchored one (CSASSRMS003). */
+export function decodeArmEnd(raw: string): string {
+  const key = (raw ?? "").trim();
+  if (!key) return "—";
+  return ARM_END[key] ?? `Code ${key}`;
+}
+
+const ARM_TIP: Record<string, DecodedState> = {
+  "0": { label: "Released", tone: "none" },
+  "1": { label: "Captive", tone: "info" },
+  "2": { label: "Captured", tone: "ok" },
+};
+
+/** What the arm's free end is holding (CSASSRMS011). */
+export function decodeArmTip(raw: string): DecodedState {
+  return decodeFrom(ARM_TIP, raw ?? "");
+}
+
+const GNC_ROUTINE = new Set([
+  "CMG Attitude Control", "Attitude Hold", "Standard", "LVLH", "GPS 1", "GPS 2", "Momentum Mgmt",
+]);
+const GNC_NOTABLE = new Set([
+  "Free Drift", "CMG Thruster Assist", "Reboost", "Proximity Ops", "External Ops", "Survival", "ASCR",
+]);
+
+/** A guidance value already turned into words by the telemetry client. */
+export function judgeGnc(value: string): DecodedState {
+  const label = (value ?? "").trim();
+  if (!label) return { label: "—", tone: "none" };
+  if (GNC_ROUTINE.has(label)) return { label, tone: "ok" };
+  if (GNC_NOTABLE.has(label)) return { label, tone: "info" };
+  return { label, tone: "none" };
+}
+
+const RS_STATION_MODE: Record<string, DecodedState> = {
+  "1": { label: "Crew rescue", tone: "bad" },
+  "2": { label: "Survival", tone: "bad" },
+  "3": { label: "Reboost", tone: "info" },
+  "4": { label: "Proximity operations", tone: "info" },
+  "5": { label: "Spacewalk", tone: "info" },
+  "6": { label: "Microgravity", tone: "ok" },
+  "7": { label: "Standard", tone: "ok" },
+};
+const RS_ATTITUDE_MODE: Record<string, DecodedState> = {
+  "0": { label: "Inertial", tone: "none" },
+  "1": { label: "LVLH SM", tone: "none" },
+  "2": { label: "Solar orientation", tone: "none" },
+  "3": { label: "Current LVLH", tone: "none" },
+  "4": { label: "Current inertial", tone: "none" },
+  "5": { label: "Damping", tone: "none" },
+  "6": { label: "TEA", tone: "none" },
+  "7": { label: "X-POP", tone: "none" },
+};
+const RS_DYNAMIC_MODE: Record<string, DecodedState> = {
+  "0": { label: "Reserved", tone: "none" },
+  "1": { label: "Thrusters", tone: "info" },
+  "2": { label: "Gyros", tone: "ok" },
+  "3": { label: "Gyros, US desaturation", tone: "ok" },
+  "4": { label: "Gyros, Russian desaturation", tone: "ok" },
+  "5": { label: "Translation thrusters", tone: "info" },
+  "6": { label: "Thrusters assisting gyros", tone: "info" },
+  "7": { label: "Free drift", tone: "info" },
+};
+
+/** Russian segment station mode (RUSSEG000001). */
+export function decodeRsStationMode(raw: number): DecodedState {
+  return decodeFrom(RS_STATION_MODE, raw);
+}
+/** Russian segment attitude mode (RUSSEG000021). */
+export function decodeRsAttitudeMode(raw: number): DecodedState {
+  return decodeFrom(RS_ATTITUDE_MODE, raw);
+}
+/** Russian segment dynamic mode (RUSSEG000025). */
+export function decodeRsDynamicMode(raw: number): DecodedState {
+  return decodeFrom(RS_DYNAMIC_MODE, raw);
+}
+
+/**
+ * A station computer (MDM) or a solar power bus controller (PVCU).
+ * Computers: 0 normal, 1 flagged, 3 failed. Bus controllers: 1 on, else off.
+ */
+export function decodeComputer(status: number, pvcu: boolean): DecodedState {
+  if (pvcu) return status === 1 ? { label: "On", tone: "ok" } : { label: "Off", tone: "none" };
+  if (status === 0) return { label: "OK", tone: "ok" };
+  if (status === 1) return { label: "Flagged", tone: "warn" };
+  if (status === 3) return { label: "Failed", tone: "bad" };
+  return { label: `Code ${status}`, tone: "none" };
+}
