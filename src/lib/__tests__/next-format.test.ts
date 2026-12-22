@@ -3,7 +3,16 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { daysBetween, formatCoords, formatDuration, formatPeriod } from "../next-format";
+import {
+  daysBetween,
+  formatCoords,
+  formatDuration,
+  formatPeriod,
+  kpLabelText,
+  radiationRiskText,
+} from "../next-format";
+import { TRANSLATIONS, type Locale } from "../i18n";
+import { classifyKp, classifyRadiationRisk } from "../pollers/solar";
 
 describe("formatCoords", () => {
   it("names the hemisphere instead of using a sign", () => {
@@ -62,5 +71,58 @@ describe("daysBetween", () => {
 
   it("never goes negative for a docking dated in the future", () => {
     expect(daysBetween(2_000, 1_000)).toBe(0);
+  });
+});
+
+describe("space weather words", () => {
+  const translator = (locale: Locale) => (key: string) => {
+    const [section, field] = key.split(".");
+    return TRANSLATIONS[locale]?.[section]?.[field] ?? key;
+  };
+  const en = translator("en");
+  const fr = translator("fr");
+
+  it("translates every Kp label the server can send", () => {
+    for (let kp = 0; kp <= 9; kp++) {
+      const label = classifyKp(kp);
+      // English is unchanged; French is a real translation, not the key.
+      expect(kpLabelText(label, en)).toBe(label);
+      expect(kpLabelText(label, fr)).not.toBe(label);
+      expect(kpLabelText(label, fr)).not.toMatch(/^weather\./);
+    }
+    expect(kpLabelText("Quiet", fr)).toBe("Calme");
+    expect(kpLabelText("Severe Storm", fr)).toBe("Tempête sévère");
+  });
+
+  it("translates every radiation risk level the server can send", () => {
+    const levels = [
+      classifyRadiationRisk(0, 0, 0),
+      classifyRadiationRisk(4, 0, 0),
+      classifyRadiationRisk(5, 0, 0),
+      classifyRadiationRisk(7, 0, 0),
+    ];
+    expect(levels).toEqual(["low", "moderate", "high", "severe"]);
+    for (const level of levels) {
+      expect(radiationRiskText(level, en, "en")).toBe(level);
+      expect(radiationRiskText(level, fr, "fr")).not.toMatch(/^weather\./);
+    }
+    expect(levels.map((level) => radiationRiskText(level, fr, "fr"))).toEqual([
+      "faible",
+      "modéré",
+      "élevé",
+      "sévère",
+    ]);
+  });
+
+  it("shows a word it does not know as the server sent it", () => {
+    expect(kpLabelText("Extreme Storm", fr)).toBe("Extreme Storm");
+    expect(radiationRiskText("unknown", fr, "fr")).toBe("unknown");
+  });
+
+  it("has the label words in both languages", () => {
+    expect(en("next.xray")).toBe("X-ray");
+    expect(fr("next.xray")).toBe("Rayons X");
+    expect(en("next.colon")).toBe(":");
+    expect(fr("next.colon")).toBe("\u00a0:");
   });
 });

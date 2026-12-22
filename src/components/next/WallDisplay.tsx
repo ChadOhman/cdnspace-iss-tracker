@@ -13,7 +13,14 @@ import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import { regionVisibility } from "@/lib/tdrs";
 import { formatOrbitNumber } from "@/lib/orbit-number";
-import { daysBetween, formatCoords, formatDuration, formatPeriod } from "@/lib/next-format";
+import {
+  daysBetween,
+  formatCoords,
+  formatDuration,
+  formatPeriod,
+  kpLabelText,
+  radiationRiskText,
+} from "@/lib/next-format";
 import {
   DISPLAY_SCENES,
   compassPoint,
@@ -438,11 +445,11 @@ export function WallDisplay() {
                   <div className="nxd-block">
                     <span className="nxd-kicker">{t("next.spaceWeather")}</span>
                     <span className="nxd-big">
-                      Kp {solar.kpIndex} · {solar.kpLabel}
+                      Kp {solar.kpIndex} · {kpLabelText(solar.kpLabel, t)}
                     </span>
                     <span className="nxd-line">
-                      X-ray <b className="nx-num">{solar.xrayClass}</b> · {t("next.radiationRisk")}:{" "}
-                      <b>{solar.radiationRisk}</b>
+                      {t("next.xray")} <b className="nx-num">{solar.xrayClass}</b> · {t("next.radiationRisk")}
+                      {t("next.colon")} <b>{radiationRiskText(solar.radiationRisk, t, locale)}</b>
                     </span>
                     <span className="nxd-fine">
                       {t("display.weatherAsOf")} {formatTime(new Date(solar.timestamp))} {clockLabel}

@@ -18,7 +18,14 @@ import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import { regionVisibility } from "@/lib/tdrs";
 import { formatOrbitNumber } from "@/lib/orbit-number";
-import { daysBetween, formatCoords, formatDuration, formatPeriod } from "@/lib/next-format";
+import {
+  daysBetween,
+  formatCoords,
+  formatDuration,
+  formatPeriod,
+  kpLabelText,
+  radiationRiskText,
+} from "@/lib/next-format";
 import type { DockedSpacecraft, ISSTelemetry, OrbitalState } from "@/lib/types";
 import { useHash, useNextPasses, useSampleTelemetry, useStationEvents } from "./hooks";
 import { useDashboardNow } from "@/hooks/useDashboardNow";
@@ -317,10 +324,11 @@ export function NextDashboard() {
               {solar ? (
                 <>
                   <span className="nx-now-big">
-                    Kp {solar.kpIndex} · {solar.kpLabel}
+                    Kp {solar.kpIndex} · {kpLabelText(solar.kpLabel, t)}
                   </span>
                   <span className="nx-sub">
-                    X-ray {solar.xrayClass} · {t("next.radiationRisk")}: {solar.radiationRisk}
+                    {t("next.xray")} {solar.xrayClass} · {t("next.radiationRisk")}
+                    {t("next.colon")} {radiationRiskText(solar.radiationRisk, t, locale)}
                   </span>
                 </>
               ) : (
