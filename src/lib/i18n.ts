@@ -1,5 +1,15 @@
 export type Locale = "en" | "fr";
 
+/**
+ * The language tag the page declares for each locale, as the `lang` attribute
+ * of the document. Screen readers choose their pronunciation from it, and
+ * browsers use it to decide whether to offer a translation.
+ */
+export const PAGE_LANGUAGE: Record<Locale, string> = {
+  en: "en",
+  fr: "fr",
+};
+
 export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>> = {
   en: {
     common: {
@@ -11,6 +21,7 @@ export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>
       close: "Close",
       save: "Save",
       cancel: "Cancel",
+      skipToMain: "Skip to main content",
     },
     topbar: {
       altitude: "Altitude",
@@ -728,6 +739,7 @@ export const TRANSLATIONS: Record<Locale, Record<string, Record<string, string>>
       close: "Fermer",
       save: "Enregistrer",
       cancel: "Annuler",
+      skipToMain: "Aller au contenu principal",
     },
     topbar: {
       altitude: "Altitude",

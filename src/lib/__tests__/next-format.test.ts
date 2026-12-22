@@ -13,7 +13,7 @@ import {
   radiationRiskText,
   STREAM_DELAY_MS,
 } from "../next-format";
-import { TRANSLATIONS, type Locale } from "../i18n";
+import { PAGE_LANGUAGE, TRANSLATIONS, type Locale } from "../i18n";
 import { classifyKp, classifyRadiationRisk } from "../pollers/solar";
 
 describe("formatCoords", () => {
@@ -154,5 +154,28 @@ describe("isStreamDelayed", () => {
       expect(TRANSLATIONS[locale].next.relayNone).toBeTruthy();
       expect(TRANSLATIONS[locale].sys.relaysNone).toBeTruthy();
     }
+  });
+});
+
+describe("page language", () => {
+  const locales = Object.keys(TRANSLATIONS) as Locale[];
+
+  it("declares a language for every locale the site offers", () => {
+    expect(Object.keys(PAGE_LANGUAGE).sort()).toEqual([...locales].sort());
+    for (const locale of locales) {
+      // A primary language subtag, optionally with a region: "fr" or "fr-CA".
+      expect(PAGE_LANGUAGE[locale]).toMatch(/^[a-z]{2,3}(-[A-Z]{2})?$/);
+    }
+  });
+
+  it("declares French for French and English for English", () => {
+    expect(PAGE_LANGUAGE.fr).toBe("fr");
+    expect(PAGE_LANGUAGE.en).toBe("en");
+  });
+
+  it("words the skip link in each language", () => {
+    expect(TRANSLATIONS.en.common.skipToMain).toBe("Skip to main content");
+    expect(TRANSLATIONS.fr.common.skipToMain).toBeTruthy();
+    expect(TRANSLATIONS.fr.common.skipToMain).not.toBe(TRANSLATIONS.en.common.skipToMain);
   });
 });
