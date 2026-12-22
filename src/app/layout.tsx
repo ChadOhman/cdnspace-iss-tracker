@@ -5,6 +5,7 @@ import { TimeProvider } from "@/context/TimeContext";
 import { EventProvider } from "@/context/EventContext";
 import { UnitsProvider } from "@/context/UnitsContext";
 import { BuyMeACoffee } from "@/components/BuyMeACoffee";
+import { SkipLink } from "@/components/SkipLink";
 import "./globals.css";
 
 const jetbrainsMono = JetBrains_Mono({
@@ -62,13 +63,7 @@ export default function RootLayout({
         />
       </head>
       <body>
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-[#00e5ff] focus:px-3 focus:py-1 focus:text-[#0a0e14] focus:text-xs focus:font-bold"
-        >
-          Skip to main content
-        </a>
-        <LocaleProvider><TimeProvider><EventProvider><UnitsProvider><main id="main">{children}</main><BuyMeACoffee /></UnitsProvider></EventProvider></TimeProvider></LocaleProvider>
+        <LocaleProvider><SkipLink /><TimeProvider><EventProvider><UnitsProvider><main id="main">{children}</main><BuyMeACoffee /></UnitsProvider></EventProvider></TimeProvider></LocaleProvider>
       </body>
     </html>
   );
