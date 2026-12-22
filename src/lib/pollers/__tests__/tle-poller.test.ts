@@ -10,7 +10,10 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
 import {
   pollTle,
+  startTle,
   getCurrentTle,
+  getTleSnapshot,
+  isReusableSnapshot,
   checkTleEpoch,
   tleEpochToMs,
   resetTleCacheForTests,
@@ -191,5 +194,162 @@ describe("shared element cache", () => {
     await pollTle();
     const hostsAfter = fetchMock.mock.calls.map((c) => new URL(String(c[0])).hostname);
     expect(hostsAfter.filter((h) => h === "live.ariss.org")).toHaveLength(2);
+  });
+});
+
+describe("isReusableSnapshot", () => {
+  const HOUR = 60 * 60 * 1000;
+  const saved = (ageMs: number, tle = NORAD) => ({ tle, fetchedAt: NOW - ageMs });
+
+  it("accepts a set fetched under one poll interval ago", () => {
+    expect(isReusableSnapshot(saved(5 * 60 * 1000), NOW)).toBe(true);
+    expect(isReusableSnapshot(saved(2 * HOUR - 1), NOW)).toBe(true);
+  });
+
+  it("rejects a set fetched a full poll interval ago or more", () => {
+    expect(isReusableSnapshot(saved(2 * HOUR), NOW)).toBe(false);
+    expect(isReusableSnapshot(saved(26 * HOUR), NOW)).toBe(false);
+  });
+
+  it("rejects a fetch time in the future", () => {
+    expect(isReusableSnapshot(saved(-1000), NOW)).toBe(false);
+  });
+
+  it("rejects nothing saved, a malformed set, and an unusable epoch", () => {
+    expect(isReusableSnapshot(null, NOW)).toBe(false);
+    expect(isReusableSnapshot(saved(1000, { line1: "1 25544U", line2: "2 25544" }), NOW)).toBe(false);
+    expect(
+      isReusableSnapshot(saved(1000, { line1: NORAD.line1.replace("25544", "20580"), line2: NORAD.line2 }), NOW)
+    ).toBe(false);
+    expect(isReusableSnapshot(saved(1000, FUTURE_SEGMENT), NOW)).toBe(false);
+    expect(
+      isReusableSnapshot({ fetchedAt: NOW - 1000 } as unknown as Parameters<typeof isReusableSnapshot>[0], NOW)
+    ).toBe(false);
+  });
+});
+
+describe("startTle", () => {
+  const realFetch = global.fetch;
+  const MINUTE = 60 * 1000;
+  const fromAriss = () =>
+    mockSources({
+      "live.ariss.org": respond(`ISS (ZARYA)\n${NORAD.line1}\n${NORAD.line2}\n`, "text/plain"),
+    });
+
+  beforeEach(() => {
+    resetTleCacheForTests();
+    jest.useFakeTimers({ now: NOW });
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    global.fetch = realFetch;
+    resetTleCacheForTests();
+  });
+
+  // Regression: three restarts in nine minutes on 2026-12-22 each fetched
+  // from CelesTrak, and the next restart was answered with 403.
+  it("reuses a recently fetched set without asking any source", async () => {
+    const fetchMock = fromAriss();
+    const fetchedAt = NOW - 12 * MINUTE;
+
+    const tle = await startTle(async () => ({ tle: NORAD, fetchedAt }));
+
+    expect(tle).toEqual(NORAD);
+    expect(getCurrentTle()).toEqual(NORAD);
+    expect(getTleSnapshot()).toEqual({ tle: NORAD, fetchedAt });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetches when the saved set is too old", async () => {
+    const fetchMock = fromAriss();
+
+    const tle = await startTle(async () => ({ tle: NORAD, fetchedAt: NOW - 3 * 60 * MINUTE }));
+
+    expect(tle).toEqual(NORAD);
+    expect(fetchMock).toHaveBeenCalled();
+    expect(getTleSnapshot()?.fetchedAt).toBe(NOW);
+  });
+
+  it("fetches when nothing was saved", async () => {
+    const fetchMock = fromAriss();
+
+    await startTle(async () => null);
+
+    expect(fetchMock).toHaveBeenCalled();
+    expect(getTleSnapshot()).toEqual({ tle: NORAD, fetchedAt: NOW });
+  });
+
+  it("fetches when the saved set cannot be loaded", async () => {
+    const fetchMock = fromAriss();
+
+    const tle = await startTle(async () => {
+      throw new Error("connect ECONNREFUSED");
+    });
+
+    expect(tle).toEqual(NORAD);
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("stops waiting for a slow load and fetches", async () => {
+    const fetchMock = fromAriss();
+
+    const started = startTle(() => new Promise(() => {}));
+    await jest.advanceTimersByTimeAsync(2000);
+
+    expect(await started).toEqual(NORAD);
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("does not reuse a saved set whose epoch is unusable", async () => {
+    const fetchMock = fromAriss();
+
+    const tle = await startTle(async () => ({ tle: FUTURE_SEGMENT, fetchedAt: NOW - MINUTE }));
+
+    expect(tle).toEqual(NORAD);
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("makes a request that arrives during startup wait instead of fetching", async () => {
+    const fetchMock = fromAriss();
+    let release!: (value: { tle: typeof NORAD; fetchedAt: number }) => void;
+    const loading = new Promise<{ tle: typeof NORAD; fetchedAt: number }>((resolve) => {
+      release = resolve;
+    });
+
+    const started = startTle(() => loading);
+    const fromRoute = pollTle();
+    release({ tle: NORAD, fetchedAt: NOW - MINUTE });
+
+    expect(await fromRoute).toEqual(NORAD);
+    expect(await started).toEqual(NORAD);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("has no fetch time for a set that no source confirmed", async () => {
+    // Every source fails except one serving a set dated in the future.
+    mockSources({
+      "db.satnogs.org": respond(
+        JSON.stringify([{ tle1: FUTURE_SEGMENT.line1, tle2: FUTURE_SEGMENT.line2 }]),
+        "application/json"
+      ),
+    });
+
+    expect(await pollTle()).toEqual(FUTURE_SEGMENT);
+    expect(getTleSnapshot()).toBeNull();
+  });
+
+  it("keeps the earlier fetch time when a later poll falls back to the cached set", async () => {
+    fromAriss();
+    await pollTle();
+    jest.setSystemTime(NOW + 2 * 60 * MINUTE);
+    mockSources({});
+
+    expect(await pollTle()).toEqual(NORAD);
+    expect(getTleSnapshot()).toEqual({ tle: NORAD, fetchedAt: NOW });
   });
 });

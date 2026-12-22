@@ -12,7 +12,13 @@
 import { initializeSchema } from "@/lib/db";
 import { TelemetryCache } from "@/lib/telemetry/cache";
 import { SseManager } from "@/lib/telemetry/sse-manager";
-import { pollTle, getCurrentTle } from "@/lib/pollers/tle-poller";
+import { pollTle, startTle, getCurrentTle, getTleSnapshot } from "@/lib/pollers/tle-poller";
+import {
+  TLE_SNAPSHOT_SETTING,
+  createTleSnapshotSaver,
+  decodeTleSnapshot,
+  nextPollDelay,
+} from "@/lib/pollers/tle-snapshot";
 import { createTleArchiver } from "@/lib/pollers/tle-archive";
 import { propagateFromTle } from "@/lib/pollers/sgp4-propagator";
 import { pollSolarActivity } from "@/lib/pollers/solar";
@@ -226,21 +232,48 @@ export function ensurePollers() {
       console.error("[stream] MYSQL_URL:", process.env.MYSQL_URL ? "(set)" : "(not set, using default)");
     });
 
-  // 2. TLE poller: fetch immediately, then on interval. Each new element set
-  // is archived, so passes can later be worked out for a past time.
+  // 2. TLE poller. Each new element set is archived, so passes can later be
+  // worked out for a past time. Each fetch is also saved as a site setting:
+  // a restart reuses it while it is under one poll interval old and times the
+  // next fetch from it, so a run of restarts is not a run of requests to the
+  // sources (CelesTrak answered those with 403).
   const archiveElements = createTleArchiver(archiveTle);
-  pollTle()
-    .then(archiveElements)
-    .catch((err) => {
-      console.error("[stream] Initial TLE poll failed:", err);
-    });
-  setInterval(() => {
+  const saveSnapshot = createTleSnapshotSaver((value) =>
+    setSiteSetting(TLE_SNAPSHOT_SETTING, value)
+  );
+  const recordPoll = async (tle: Awaited<ReturnType<typeof pollTle>>) => {
+    await archiveElements(tle);
+    await saveSnapshot(getTleSnapshot());
+  };
+  const pollElements = () => {
     pollTle()
-      .then(archiveElements)
+      .then(recordPoll)
       .catch((err) => {
         console.error("[stream] TLE poll failed:", err);
       });
-  }, TLE_POLL_INTERVAL_MS);
+  };
+  const startedAt = Date.now();
+  startTle(async () => decodeTleSnapshot(await getSiteSetting(TLE_SNAPSHOT_SETTING)))
+    .then(async (tle) => {
+      // A reused set is already archived and saved; only record a new fetch.
+      const fetchedAt = getTleSnapshot()?.fetchedAt ?? null;
+      if (fetchedAt === null || fetchedAt >= startedAt) await recordPoll(tle);
+    })
+    .catch((err) => {
+      console.error("[stream] Initial TLE poll failed:", err);
+    })
+    .finally(() => {
+      const delay = nextPollDelay(
+        getTleSnapshot()?.fetchedAt ?? null,
+        Date.now(),
+        TLE_POLL_INTERVAL_MS
+      );
+      console.log(`[tle] Next fetch in ${Math.round(delay / 60_000)} min`);
+      setTimeout(() => {
+        pollElements();
+        setInterval(pollElements, TLE_POLL_INTERVAL_MS);
+      }, delay);
+    });
 
   // 3. SGP4 tick: propagate position every second, archive every 10th tick.
   // Also maintain a sliding window of altitudes for reboost detection.
