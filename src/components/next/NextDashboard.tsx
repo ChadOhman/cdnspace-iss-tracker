@@ -166,6 +166,9 @@ export function NextDashboard() {
               {now === null ? "--:--:--" : replaying ? formatDateTime(new Date(now)) : formatTime(new Date(now))}{" "}
               {clockLabel}
             </button>
+            <Link href="/next/display" className="nx-btn nx-wide-only">
+              {t("display.open")}
+            </Link>
             <Link href="/" className="nx-btn">
               {t("next.classic")}
             </Link>
@@ -477,7 +480,7 @@ function Stat({ label, value, unit }: { label: string; value: string; unit?: str
   );
 }
 
-function DockedList({ docking, now }: { docking: DockedSpacecraft[]; now: number | null }) {
+export function DockedList({ docking, now }: { docking: DockedSpacecraft[]; now: number | null }) {
   const { t } = useLocale();
   return (
     <ul className="nx-vehicles">
@@ -506,7 +509,7 @@ function DockedList({ docking, now }: { docking: DockedSpacecraft[]; now: number
  * One glanceable reading per system. Relay coverage is worked out from the
  * orbit, so it stays live when NASA's telemetry feed is not sending data.
  */
-function SystemTiles({ telemetry, orbital }: { telemetry: ISSTelemetry | null; orbital: OrbitalState | null }) {
+export function SystemTiles({ telemetry, orbital }: { telemetry: ISSTelemetry | null; orbital: OrbitalState | null }) {
   const { t } = useLocale();
   const { pressure, temperature } = useUnits();
 

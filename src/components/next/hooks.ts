@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ISSEvent, ISSTelemetry, PassPrediction } from "@/lib/types";
 
 function subscribeToHash(onChange: () => void): () => void {
@@ -48,12 +48,36 @@ export type PassStatus = "idle" | "locating" | "denied" | "error" | "ready";
  * Upcoming visible passes for the visitor's location. Asks for the location
  * only when `locate` is called, unless the visitor has already allowed it for
  * this site. The location is used for the request and is not stored.
+ *
+ * `fixed` gives the location outright (a wall display is told where it is in
+ * its address) and no location is asked for. `refreshMs` asks again that
+ * often: predictions only reach two days ahead, and a screen can stay up for
+ * weeks. A refresh that fails keeps the passes already shown.
  */
-export function useNextPasses(): { status: PassStatus; passes: PassPrediction[]; locate: () => void } {
+export function useNextPasses(
+  options: { fixed?: { lat: number; lon: number } | null; refreshMs?: number } = {}
+): { status: PassStatus; passes: PassPrediction[]; locate: () => void } {
+  const fixedLat = options.fixed?.lat ?? null;
+  const fixedLon = options.fixed?.lon ?? null;
+  const refreshMs = options.refreshMs ?? 0;
   const [state, setState] = useState<{ status: PassStatus; passes: PassPrediction[] }>({
     status: "idle",
     passes: [],
   });
+  // The last location passes were asked for, so a refresh can ask again.
+  const coordsRef = useRef<{ lat: string; lon: string } | null>(null);
+
+  const load = useCallback(async (lat: string, lon: string, refresh = false) => {
+    coordsRef.current = { lat, lon };
+    try {
+      const res = await fetch(`/api/passes?lat=${lat}&lon=${lon}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: unknown = await res.json();
+      setState({ status: "ready", passes: Array.isArray(data) ? (data as PassPrediction[]) : [] });
+    } catch {
+      if (!refresh) setState({ status: "error", passes: [] });
+    }
+  }, []);
 
   const locate = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -62,24 +86,19 @@ export function useNextPasses(): { status: PassStatus; passes: PassPrediction[];
     }
     setState((prev) => ({ ...prev, status: "locating" }));
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const lat = pos.coords.latitude.toFixed(3);
-          const lon = pos.coords.longitude.toFixed(3);
-          const res = await fetch(`/api/passes?lat=${lat}&lon=${lon}`);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data: unknown = await res.json();
-          setState({ status: "ready", passes: Array.isArray(data) ? (data as PassPrediction[]) : [] });
-        } catch {
-          setState({ status: "error", passes: [] });
-        }
+      (pos) => {
+        void load(pos.coords.latitude.toFixed(3), pos.coords.longitude.toFixed(3));
       },
       () => setState({ status: "denied", passes: [] }),
       { maximumAge: 10 * 60 * 1000, timeout: 15_000 }
     );
-  }, []);
+  }, [load]);
 
   useEffect(() => {
+    if (fixedLat !== null && fixedLon !== null) {
+      void load(String(fixedLat), String(fixedLon));
+      return;
+    }
     let cancelled = false;
     navigator.permissions
       ?.query({ name: "geolocation" })
@@ -92,7 +111,16 @@ export function useNextPasses(): { status: PassStatus; passes: PassPrediction[];
     return () => {
       cancelled = true;
     };
-  }, [locate]);
+  }, [fixedLat, fixedLon, load, locate]);
+
+  useEffect(() => {
+    if (refreshMs <= 0) return;
+    const id = setInterval(() => {
+      const coords = coordsRef.current;
+      if (coords) void load(coords.lat, coords.lon, true);
+    }, refreshMs);
+    return () => clearInterval(id);
+  }, [refreshMs, load]);
 
   return { ...state, locate };
 }
