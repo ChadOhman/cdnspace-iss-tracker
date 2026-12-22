@@ -20,7 +20,8 @@ import { regionVisibility } from "@/lib/tdrs";
 import { formatOrbitNumber } from "@/lib/orbit-number";
 import { daysBetween, formatCoords, formatDuration, formatPeriod } from "@/lib/next-format";
 import type { DockedSpacecraft, ISSTelemetry, OrbitalState } from "@/lib/types";
-import { useHash, useNextPasses, useNow, useSampleTelemetry, useStationEvents } from "./hooks";
+import { useHash, useNextPasses, useSampleTelemetry, useStationEvents } from "./hooks";
+import { useDashboardNow } from "@/hooks/useDashboardNow";
 import { SystemsView } from "./SystemsView";
 
 import OrbitalParamsPanel from "@/components/panels/OrbitalParamsPanel";
@@ -60,10 +61,12 @@ export function NextDashboard() {
   // The new layout scrolls the page itself, so there are no columns to restore.
   useBuildCheck([]);
   const { t, locale } = useLocale();
-  const { mode, getCurrentTime, formatTime, formatDateTime, clockFormat, setClockFormat, clockLabel } = useTime();
+  const { mode, formatTime, formatDateTime, clockFormat, setClockFormat, clockLabel } = useTime();
+  const replaying = mode === "SIM";
   const { activeEvent: contextEvent } = useEvent();
   const { distance, speed } = useUnits();
-  const now = useNow();
+  // The replay time during replay, so everything counted "from now" follows it.
+  const now = useDashboardNow();
   const hash = useHash();
   const view: View = isView(hash) ? hash : "overview";
 
@@ -94,8 +97,11 @@ export function NextDashboard() {
 
   const crewMembers = crew?.crew ?? [];
   const nextPass = now === null ? undefined : passes.passes.find((p) => p.setTime > now);
-  const eventNow = activeEvent?.status === "active" ? activeEvent : events.active;
-  const eventNext = now === null ? undefined : events.upcoming.find((e) => e.scheduledStart > now);
+  // In replay the events come from the archive as of the replay time, never from today's feed.
+  const eventInProgress = activeEvent?.status === "active" ? activeEvent : null;
+  const eventNow = replaying ? eventInProgress : (eventInProgress ?? events.active);
+  const upcomingEvents = replaying ? (simSnapshot?.upcomingEvents ?? []) : events.upcoming;
+  const eventNext = now === null ? undefined : upcomingEvents.find((e) => e.scheduledStart > now);
 
   let feed: { dot: string; label: string };
   if (mode === "SIM" && replayUnavailable) feed = { dot: "nx-dot-amber", label: t("next.feedReplayNoData") };
@@ -157,11 +163,7 @@ export function NextDashboard() {
               title={mode === "SIM" ? `${t("next.replayClock")}. ${t("next.clockToggle")}` : t("next.clockToggle")}
             >
               {/* In replay the clock shows the replay time, with its date: it can be days back. */}
-              {now === null
-                ? "--:--:--"
-                : mode === "SIM"
-                  ? formatDateTime(getCurrentTime())
-                  : formatTime(new Date(now))}{" "}
+              {now === null ? "--:--:--" : replaying ? formatDateTime(new Date(now)) : formatTime(new Date(now))}{" "}
               {clockLabel}
             </button>
             <Link href="/" className="nx-btn">
@@ -227,15 +229,18 @@ export function NextDashboard() {
 
             <div className="nx-card nx-now-card">
               <span className="nx-label">{t("next.nextPass")}</span>
-              {passes.status === "idle" && (
+              {/* Passes are predicted from today's orbit, so there are none to show for a past time. */}
+              {replaying && <span className="nx-sub">{t("next.passReplay")}</span>}
+              {!replaying && passes.status === "idle" && (
                 <button type="button" className="nx-link-btn" onClick={passes.locate}>
                   {t("next.useLocation")}
                 </button>
               )}
-              {passes.status === "locating" && <span className="nx-sub">{t("next.locating")}</span>}
-              {passes.status === "denied" && <span className="nx-sub">{t("next.locationDenied")}</span>}
-              {passes.status === "error" && <span className="nx-sub">{t("next.passError")}</span>}
-              {passes.status === "ready" &&
+              {!replaying && passes.status === "locating" && <span className="nx-sub">{t("next.locating")}</span>}
+              {!replaying && passes.status === "denied" && <span className="nx-sub">{t("next.locationDenied")}</span>}
+              {!replaying && passes.status === "error" && <span className="nx-sub">{t("next.passError")}</span>}
+              {!replaying &&
+                passes.status === "ready" &&
                 (nextPass && now !== null ? (
                   <>
                     <span className="nx-now-big">
@@ -291,7 +296,15 @@ export function NextDashboard() {
                 </>
               ) : (
                 <span className="nx-sub">
-                  {!events.loaded ? t("next.waiting") : events.failed ? t("next.eventsError") : t("next.noEvent")}
+                  {replaying
+                    ? simSnapshot
+                      ? t("next.noEvent")
+                      : "—"
+                    : !events.loaded
+                      ? t("next.waiting")
+                      : events.failed
+                        ? t("next.eventsError")
+                        : t("next.noEvent")}
                 </span>
               )}
             </div>

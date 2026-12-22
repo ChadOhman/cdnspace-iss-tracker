@@ -5,6 +5,7 @@ import PanelFrame from "@/components/shared/PanelFrame";
 import type { ActivityType, TimelineActivity } from "@/lib/types";
 import { buildDayTimeline, utcDayStart } from "@/lib/timeline";
 import { useLocale } from "@/context/LocaleContext";
+import { useTime } from "@/context/TimeContext";
 
 const ACTIVITY_COLORS: Record<ActivityType, string> = {
   sleep: "var(--color-activity-sleep)",
@@ -25,24 +26,47 @@ export default function TimelinePanel() {
   // dayStart/activities are populated client-side (the ISS day is GMT-based and
   // Date.now() in render would risk a hydration mismatch), so SSR renders an
   // empty axis that fills in immediately on mount.
+  const { mode, getCurrentTime } = useTime();
+  const replaying = mode === "SIM";
   const [dayStart, setDayStart] = useState<number | null>(null);
   const [activities, setActivities] = useState<TimelineActivity[]>([]);
-  const [nowFrac, setNowFrac] = useState<number | null>(null);
+  // The dashboard clock (the replay time during replay), read on an interval.
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
-  // Load the live timeline (representative GMT routine + real scheduled events)
-  // and refresh every 5 minutes so it stays current as events change.
+  // Follow the dashboard clock. Replay can run at up to 100x, so it is read
+  // every second there; live, the marker only needs to move every 30 seconds.
   useEffect(() => {
+    const read = () => setNowMs(getCurrentTime().getTime());
+    const first = setTimeout(read, 0);
+    const id = setInterval(read, replaying ? 1000 : 30_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [replaying, getCurrentTime]);
+
+  // The GMT day the dashboard clock is in: today when live, the replayed day in replay.
+  const viewDay = nowMs === null ? null : utcDayStart(nowMs);
+
+  // Load that day's timeline (representative GMT routine + real scheduled
+  // events) and refresh every 5 minutes so it stays current as events change.
+  useEffect(() => {
+    if (viewDay === null) return;
     let cancelled = false;
 
     const applyFallback = () => {
       if (cancelled) return;
-      const ds = utcDayStart(Date.now());
-      setDayStart(ds);
-      setActivities(buildDayTimeline(ds, []));
+      setDayStart(viewDay);
+      setActivities(buildDayTimeline(viewDay, []));
     };
 
+    // Live, the server decides which day it is. In replay the day is asked for.
+    const url = replaying
+      ? `/api/timeline?timestamp=${encodeURIComponent(new Date(viewDay).toISOString())}`
+      : "/api/timeline";
+
     function load() {
-      fetch("/api/timeline")
+      fetch(url)
         .then((r) => (r.ok ? r.json() : null))
         .then((data: { dayStart: number; activities: TimelineActivity[] } | null) => {
           if (cancelled) return;
@@ -62,22 +86,11 @@ export default function TimelinePanel() {
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+  }, [replaying, viewDay]);
 
-  // NOW marker, updated every 30s (client-only).
-  useEffect(() => {
-    const update = () => {
-      if (dayStart == null) {
-        setNowFrac(null);
-        return;
-      }
-      const frac = (Date.now() - dayStart) / DAY_MS;
-      setNowFrac(frac >= 0 && frac <= 1 ? frac : null);
-    };
-    update();
-    const id = setInterval(update, 30_000);
-    return () => clearInterval(id);
-  }, [dayStart]);
+  // NOW marker (client-only): where the dashboard clock sits in the day shown.
+  const frac = dayStart === null || nowMs === null ? null : (nowMs - dayStart) / DAY_MS;
+  const nowFrac = frac !== null && frac >= 0 && frac <= 1 ? frac : null;
 
   const hourLabels = [0, 4, 8, 12, 16, 20, 24];
 

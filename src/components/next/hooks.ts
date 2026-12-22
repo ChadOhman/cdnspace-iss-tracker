@@ -3,20 +3,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ISSEvent, ISSTelemetry, PassPrediction } from "@/lib/types";
 
-/** Current time, refreshed every `intervalMs`. Null until the first tick on the client. */
-export function useNow(intervalMs = 1000): number | null {
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => {
-    const first = setTimeout(() => setNow(Date.now()), 0);
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
-  }, [intervalMs]);
-  return now;
-}
-
 function subscribeToHash(onChange: () => void): () => void {
   window.addEventListener("hashchange", onChange);
   return () => window.removeEventListener("hashchange", onChange);
