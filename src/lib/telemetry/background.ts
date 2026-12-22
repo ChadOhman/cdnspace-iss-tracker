@@ -52,6 +52,7 @@ import {
   CREW_POLL_INTERVAL_MS,
 } from "@/lib/constants";
 import { decideTelemetryStatus } from "@/lib/telemetry/telemetry-status";
+import { closeStreamsOnStop } from "@/lib/telemetry/shutdown";
 
 const TELEMETRY_ARCHIVE_INTERVAL_MS = 10_000; // Archive Lightstreamer data every 10s
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000; // Run prune daily
@@ -209,6 +210,9 @@ export function ensurePollers() {
   if (state.pollersStarted) return;
   state.pollersStarted = true;
   state.pollersStartedAt = Date.now();
+
+  // 0. Let a stop signal end the live streams, so the server can exit at once.
+  closeStreamsOnStop(() => sseManager.closeAll());
 
   // 1. Initialize DB schema
   initializeSchema()

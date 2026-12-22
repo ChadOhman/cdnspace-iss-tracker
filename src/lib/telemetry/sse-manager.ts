@@ -5,11 +5,27 @@ interface SseClient {
   controller: ReadableStreamDefaultController;
 }
 
+/** Close a stream, ignoring one the client has already closed or errored. */
+function endStream(controller: ReadableStreamDefaultController): void {
+  try {
+    controller.close();
+  } catch {
+    // Already closed.
+  }
+}
+
 export class SseManager {
   private clients = new Set<SseClient>();
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  private closed = false;
 
   addClient(controller: ReadableStreamDefaultController): () => void {
+    if (this.closed) {
+      // The server is stopping: end this stream at once instead of holding
+      // the connection open. The browser reconnects to the next process.
+      endStream(controller);
+      return () => {};
+    }
     const client: SseClient = { controller };
     this.clients.add(client);
     this.ensureKeepalive();
@@ -47,6 +63,25 @@ export class SseManager {
 
   getClientCount(): number {
     return this.clients.size;
+  }
+
+  /**
+   * End every open stream and refuse new ones. Called when the server is
+   * told to stop: Next waits for open connections to finish before it exits,
+   * and a live stream never finishes on its own. Returns how many were ended.
+   */
+  closeAll(): number {
+    this.closed = true;
+    const count = this.clients.size;
+    for (const client of this.clients) {
+      endStream(client.controller);
+    }
+    this.clients.clear();
+    if (this.keepaliveTimer !== null) {
+      clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = null;
+    }
+    return count;
   }
 
   static encodeEvent(event: string, data: unknown): string {

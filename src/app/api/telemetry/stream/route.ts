@@ -55,7 +55,11 @@ export function GET(request: Request) {
     headers: {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
-      Connection: "keep-alive",
+      // A stream holds its connection for as long as it lasts, so nothing is
+      // lost by closing it afterwards. Without this, a stream ended at
+      // shutdown leaves an idle keep-alive connection that Node waits on for
+      // several more seconds before the server can exit.
+      Connection: "close",
       "X-Accel-Buffering": "no",
     },
   });
