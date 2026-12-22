@@ -18,6 +18,7 @@ import {
   formatCoords,
   formatDuration,
   formatPeriod,
+  isStreamDelayed,
   kpLabelText,
   radiationRiskText,
 } from "@/lib/next-format";
@@ -200,6 +201,9 @@ export function WallDisplay() {
     else void document.documentElement.requestFullscreen().catch(() => {});
   };
 
+  // A connection can stay open and stall, and a wall display is left up for weeks.
+  const streamDelayed = stream.connected && isStreamDelayed(stream.lastUpdate, now);
+
   let feed: { dot: string; label: string };
   if (stream.connected) feed = { dot: "nx-dot-green", label: t("next.feedLive") };
   else if (stream.reconnecting) feed = { dot: "nx-dot-amber", label: t("next.feedReconnecting") };
@@ -256,6 +260,12 @@ export function WallDisplay() {
                 <span className={`nx-dot ${feed.dot}`} />
                 {feed.label}
               </span>
+              {streamDelayed && (
+                <span className="nxd-status nxd-amber" role="status">
+                  <span className="nx-dot nx-dot-amber" />
+                  {t("next.feedDelayed")}
+                </span>
+              )}
               {telemetryPaused && (
                 <span className="nxd-status nxd-amber">
                   <span className="nx-dot nx-dot-amber" />

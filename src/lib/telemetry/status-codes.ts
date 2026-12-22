@@ -278,3 +278,11 @@ export function decodeComputer(status: number, pvcu: boolean): DecodedState {
   if (status === 3) return { label: "Failed", tone: "bad" };
   return { label: `Code ${status}`, tone: "none" };
 }
+
+/**
+ * True when a guidance input (navigation, rate or position source) reports
+ * that it has no source at all. NASA sends the word "None" for that.
+ */
+export function isSourceMissing(value: string): boolean {
+  return (value ?? "").trim().toLowerCase() === "none";
+}

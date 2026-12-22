@@ -5,6 +5,13 @@ import PanelFrame from "@/components/shared/PanelFrame";
 import type { PassPrediction } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
 import { useTime } from "@/context/TimeContext";
+import {
+  DEFAULT_MIN_ELEV,
+  MIN_ELEV_OPTIONS,
+  readStoredMinElev,
+  storeMinElev,
+  type MinElev,
+} from "@/lib/pass-settings";
 
 type GeoState = "idle" | "requesting" | "granted" | "denied";
 type NotifyState = "off" | "requesting" | "on" | "denied";
@@ -18,24 +25,6 @@ interface Coords {
   lon: number;
 }
 
-const MIN_ELEV_OPTIONS = [5, 10, 20] as const;
-type MinElev = (typeof MIN_ELEV_OPTIONS)[number];
-const MIN_ELEV_STORAGE_KEY = "passPredictor.minElev";
-const DEFAULT_MIN_ELEV: MinElev = 10;
-
-function readStoredMinElev(): MinElev {
-  if (typeof window === "undefined") return DEFAULT_MIN_ELEV;
-  try {
-    const raw = window.localStorage.getItem(MIN_ELEV_STORAGE_KEY);
-    const parsed = raw ? parseInt(raw, 10) : NaN;
-    if ((MIN_ELEV_OPTIONS as readonly number[]).includes(parsed)) {
-      return parsed as MinElev;
-    }
-  } catch {
-    // ignore
-  }
-  return DEFAULT_MIN_ELEV;
-}
 
 const QUALITY_COLOR: Record<string, string> = {
   bright: "var(--color-accent-green)",
@@ -110,11 +99,8 @@ export default function PassPredictionPanel() {
   const handleMinElevChange = useCallback(
     (value: MinElev) => {
       setMinElev(value);
-      try {
-        window.localStorage.setItem(MIN_ELEV_STORAGE_KEY, String(value));
-      } catch {
-        // ignore
-      }
+      // Saved for next time, and announced so other pass lists on the page follow.
+      storeMinElev(value);
       if (coords) {
         fetchPasses(coords.lat, coords.lon, value);
       }

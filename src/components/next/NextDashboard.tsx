@@ -23,11 +23,21 @@ import {
   formatCoords,
   formatDuration,
   formatPeriod,
+  isStreamDelayed,
   kpLabelText,
   radiationRiskText,
 } from "@/lib/next-format";
+import { replayUpcomingEvents } from "@/lib/replay-view";
+import { tileWords, type TileWords } from "@/lib/systems-summary";
 import type { DockedSpacecraft, ISSTelemetry, OrbitalState } from "@/lib/types";
-import { useHash, useNextPasses, useSampleTelemetry, useStationEvents } from "./hooks";
+import {
+  useGroundTrail,
+  useHash,
+  useNextPasses,
+  useSampleTelemetry,
+  useStationEvents,
+  useStoredMinElev,
+} from "./hooks";
 import { useDashboardNow } from "@/hooks/useDashboardNow";
 import { SystemsView } from "./SystemsView";
 
@@ -98,8 +108,15 @@ export function NextDashboard() {
   const telemetryPaused =
     !sampleTelemetry && mode === "LIVE" && (liveStream.telemetryStatus?.stale ?? false);
 
-  const passes = useNextPasses();
+  // The same minimum elevation as the pass list on the Sky view, so the two agree.
+  const passes = useNextPasses({ minElev: useStoredMinElev() });
   const events = useStationEvents();
+  // One trail for every map on the page, kept while no map is shown.
+  const trailRef = useGroundTrail(orbital);
+  // The Upcoming lists follow the replay clock, like the "next event" card.
+  const replayEvents = replayUpcomingEvents(replaying, simSnapshot);
+  // A connection can stay open and stall, so "Live" alone would mislead.
+  const streamDelayed = !replaying && stream.connected && isStreamDelayed(liveStream.lastUpdate, now);
   const [crewOpen, setCrewOpen] = useState(false);
 
   const crewMembers = crew?.crew ?? [];
@@ -110,9 +127,10 @@ export function NextDashboard() {
   const upcomingEvents = replaying ? (simSnapshot?.upcomingEvents ?? []) : events.upcoming;
   const eventNext = now === null ? undefined : upcomingEvents.find((e) => e.scheduledStart > now);
 
-  let feed: { dot: string; label: string };
-  if (mode === "SIM" && replayUnavailable) feed = { dot: "nx-dot-amber", label: t("next.feedReplayNoData") };
-  else if (mode === "SIM") feed = { dot: "nx-dot-accent", label: t("next.feedReplay") };
+  let feed: { dot: string; label: string; hint?: string };
+  if (mode === "SIM" && replayUnavailable)
+    feed = { dot: "nx-dot-amber", label: t("next.feedReplayNoData"), hint: t("topbar.replayNoDataHint") };
+  else if (mode === "SIM") feed = { dot: "nx-dot-accent", label: t("next.feedReplay"), hint: t("topbar.replayHint") };
   else if (stream.connected) feed = { dot: "nx-dot-green", label: t("next.feedLive") };
   else if (stream.reconnecting) feed = { dot: "nx-dot-amber", label: t("next.feedReconnecting") };
   else feed = { dot: "nx-dot-red", label: t("next.feedOffline") };
@@ -130,10 +148,16 @@ export function NextDashboard() {
             <h1 className="nx-title">ISS Tracker</h1>
             <span className="nx-badge nx-badge-alpha">Alpha</span>
             <span className="nx-badge nx-badge-preview">{t("next.preview")}</span>
-            <span className="nx-pill" role="status">
+            <span className="nx-pill" role="status" title={feed.hint}>
               <span className={`nx-dot ${feed.dot}`} />
               {feed.label}
             </span>
+            {streamDelayed && (
+              <span className="nx-pill nx-pill-warn" role="status" title={t("next.feedDelayedHint")}>
+                <span className="nx-dot nx-dot-amber" />
+                {t("next.feedDelayed")}
+              </span>
+            )}
             {telemetryPaused && (
               <span className="nx-pill nx-pill-warn">
                 <span className="nx-dot nx-dot-amber" />
@@ -343,7 +367,7 @@ export function NextDashboard() {
                 <h2 className="nx-h2">{t("next.groundTrack")}</h2>
                 <Link href="/track">{t("next.fullMap")} ↗</Link>
               </div>
-              <GroundTrackPanel orbital={orbital} bare />
+              <GroundTrackPanel orbital={orbital} bare trailRef={trailRef} />
               {orbital && <OrbitStats orbital={orbital} />}
               <p className="nx-footnote">{t("orbital.apsisNote")}</p>
             </section>
@@ -353,7 +377,7 @@ export function NextDashboard() {
               <div className="nx-timeline">
                 <TimelinePanel />
               </div>
-              <UpcomingEventsPanel />
+              <UpcomingEventsPanel replayEvents={replayEvents} />
             </div>
           </div>
 
@@ -393,7 +417,7 @@ export function NextDashboard() {
               <h2 className="nx-h2">{t("next.groundTrack")}</h2>
               <Link href="/track">{t("next.fullMap")} ↗</Link>
             </div>
-            <GroundTrackPanel orbital={orbital} bare />
+            <GroundTrackPanel orbital={orbital} bare trailRef={trailRef} />
           </section>
           <div className="nx-panels">
             <OrbitalParamsPanel orbital={orbital} telemetry={telemetry} />
@@ -419,18 +443,23 @@ export function NextDashboard() {
           <CrewRosterPanel crew={crew} />
           <DockingPortsPanel docking={docking} />
           <TimelinePanel />
-          <UpcomingEventsPanel />
+          <UpcomingEventsPanel replayEvents={replayEvents} />
           <EventBannerPanel event={activeEvent} />
         </div>
       )}
 
-      {view === "sky" && (
-        <div className="nx-panels">
-          <PassPredictionPanel />
-          <DayNightPanel orbital={orbital} />
-          <SpaceWeatherPanel solar={solar} />
-        </div>
-      )}
+      {/* The pass list stays on the page while another view is shown: it holds the
+          visitor's location and the timer behind pass alerts, and both would be
+          lost if it were taken off the page. */}
+      <div className="nx-panels" hidden={view !== "sky"}>
+        <PassPredictionPanel />
+        {view === "sky" && (
+          <>
+            <DayNightPanel orbital={orbital} />
+            <SpaceWeatherPanel solar={solar} />
+          </>
+        )}
+      </div>
 
       <footer className="nx-col">
         <div className="nx-footer">
@@ -518,15 +547,18 @@ export function DockedList({ docking, now }: { docking: DockedSpacecraft[]; now:
  * orbit, so it stays live when NASA's telemetry feed is not sending data.
  */
 export function SystemTiles({ telemetry, orbital }: { telemetry: ISSTelemetry | null; orbital: OrbitalState | null }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { pressure, temperature } = useUnits();
 
   const relays = orbital ? regionVisibility(orbital.lon, orbital.altitude).filter((r) => r.inView).length : null;
-  const tiles: { label: string; value: string; sub: string }[] = [];
+  const tiles: { label: string; value: string; sub: string; alert?: boolean }[] = [];
+  let words: TileWords | null = null;
 
   if (telemetry) {
     const p = pressure(telemetry.pressurePsi);
     const temp = temperature(telemetry.temperatureC);
+    // NASA sends some of these as codes; the tiles show what they mean, as the Systems view does.
+    words = tileWords(telemetry);
     tiles.push(
       { label: t("next.power"), value: `${telemetry.powerKw.toFixed(1)} kW`, sub: "" },
       {
@@ -538,30 +570,33 @@ export function SystemTiles({ telemetry, orbital }: { telemetry: ISSTelemetry | 
       {
         label: t("next.attitude"),
         value: telemetry.attitudeMode || "—",
-        sub: `${telemetry.attitude.cmgsOnline}/4 ${t("next.gyros")} · ${telemetry.attitude.momentumPercent.toFixed(0)}% ${t("next.momentum")}`,
+        sub: `${telemetry.attitude.cmgsOnline}/4 ${t("next.gyros")} · ${words.momentumPercent.toFixed(0)}% ${t("next.momentum")}`,
       }
     );
   }
   if (relays !== null) {
+    // With no relay satellite in view the station cannot reach the ground: say so.
+    const relayLine = relays === 0 ? t("next.relayNone") : t("next.relayInView");
     tiles.push({
       label: t("next.comms"),
       value: `${relays}/3`,
       sub: telemetry
-        ? `${t("next.relayInView")} · ${telemetry.comms.kuTransmitOn ? t("next.kuUp") : t("next.kuDown")}`
-        : t("next.relayInView"),
+        ? `${relayLine} · ${telemetry.comms.kuTransmitOn ? t("next.kuUp") : t("next.kuDown")}`
+        : relayLine,
+      alert: relays === 0,
     });
   }
-  if (telemetry) {
+  if (telemetry && words) {
     tiles.push(
       {
         label: t("next.canadarm"),
-        value: telemetry.robotics.ssrms.baseLocation || "—",
-        sub: telemetry.robotics.ssrms.tipLeeStatus,
+        value: words.armBase,
+        sub: t("sys.armFreeEndIs").replace("{state}", words.armFreeEnd),
       },
       {
         label: t("next.airlock"),
         value: `${telemetry.airlock.crewLockPressureMmhg.toFixed(0)} mmHg`,
-        sub: `${t("next.crewLock")} · ${t("next.pump")} ${telemetry.airlock.crewLockPump}`,
+        sub: `${t("next.crewLock")} · ${t("next.pump")} ${words.pump.toLocaleLowerCase(locale)}`,
       },
       {
         label: t("next.spacesuits"),
@@ -577,8 +612,10 @@ export function SystemTiles({ telemetry, orbital }: { telemetry: ISSTelemetry | 
       {tiles.map((tile) => (
         <div key={tile.label} className="nx-tile">
           <span className="nx-label">{tile.label}</span>
-          <span className="nx-tile-value">{tile.value}</span>
-          {tile.sub && <span className="nx-sub">{tile.sub}</span>}
+          <span className={tile.alert ? "nx-tile-value nx-tone-bad nx-toned-text" : "nx-tile-value"}>
+            {tile.value}
+          </span>
+          {tile.sub && <span className={tile.alert ? "nx-sub nx-tone-bad nx-toned-text" : "nx-sub"}>{tile.sub}</span>}
         </div>
       ))}
     </div>

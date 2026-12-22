@@ -393,3 +393,8 @@ html:has(.nxd) .support-prompt { display: none !important; }
   (max-aspect-ratio: 1/1) and (max-height: 623px) {
   .nxd { overflow: auto; }
 }
+
+/* Plain text in its tone's colour, for a value that needs attention where it
+   stands. Last in the file, and doubled, so it wins over the muted colour of
+   whatever text it sits in. */
+.nx-toned-text.nx-toned-text { color: var(--tone); }

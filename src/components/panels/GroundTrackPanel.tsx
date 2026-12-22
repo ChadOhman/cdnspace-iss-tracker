@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, type RefObject } from "react";
 import Link from "next/link";
 import PanelFrame from "@/components/shared/PanelFrame";
 import type { OrbitalState } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
 import { useTime } from "@/context/TimeContext";
-import { isPositionJump } from "@/lib/replay-view";
+import { appendTrailPoint, type TrailPoint } from "@/lib/ground-trail";
 
 // ── Sub-solar point & terminator helpers ──────────────────────────────────────
 
@@ -164,6 +164,12 @@ interface GroundTrackPanelProps {
    * `--map-ratio` CSS variable, and leaves the scroll wheel to the page.
    */
   bare?: boolean;
+  /**
+   * A trail kept by the page. Without it the map keeps its own, which is lost
+   * when the map is taken off the page. With it, the page can keep adding
+   * positions while no map is shown, and two maps can draw the same trail.
+   */
+  trailRef?: RefObject<TrailPoint[]>;
 }
 
 /** Zoom level at which one copy of the world spans `widthPx` (256 px at zoom 0). */
@@ -179,9 +185,8 @@ const ORBITAL_PERIOD_SEC = 92 * 60 + 34; // ~5554 seconds
 const EARTH_ROTATION_DEG_PER_SEC = 360 / 86400;
 const FUTURE_STEPS = 180; // 180 steps × 30s = 90 minutes
 const FUTURE_STEP_SEC = 30;
-const MAX_PATH_POINTS = 5400; // 90 minutes at 1 point/sec
 
-export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackPanelProps) {
+export default function GroundTrackPanel({ orbital, bare = false, trailRef }: GroundTrackPanelProps) {
   const { t } = useLocale();
   // The dashboard clock: the replay time during replay, so the day and night
   // shading and the sun are drawn for the moment being shown.
@@ -204,7 +209,7 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
   // Redraws the shading and the sun for a given time; set once the map exists.
   const drawTerminatorRef = useRef<((date: Date) => void) | null>(null);
   const terminatorDrawnForRef = useRef(0);
-  const pathHistoryRef = useRef<[number, number][]>([]);
+  const pathHistoryRef = useRef<TrailPoint[]>([]);
   const initialCenteredRef = useRef(false);
 
   // Compute predicted future track from current position
@@ -450,23 +455,9 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
       drawTerminatorRef.current?.(new Date(clockMs));
     }
 
-    // Accumulate past path
-    const path = pathHistoryRef.current;
-    // A position far from the last one is not the next point of the same
-    // track (a jump in replay, or the first fix after a long gap): start the
-    // track again instead of drawing a line across the map.
-    if (path.length > 0 && isPositionJump(path[path.length - 1], latlng)) {
-      path.length = 0;
-    }
-    // Avoid duplicate points
-    if (
-      path.length === 0 ||
-      path[path.length - 1][0] !== orbital.lat ||
-      path[path.length - 1][1] !== orbital.lon
-    ) {
-      path.push(latlng);
-      if (path.length > MAX_PATH_POINTS) path.shift();
-    }
+    // Accumulate past path: the page's trail when it keeps one, else this map's own.
+    const path = trailRef?.current ?? pathHistoryRef.current;
+    appendTrailPoint(path, latlng);
 
     // Update past polyline — split at antimeridian crossings to avoid wrapping lines
     if (pastPolylineRef.current) {
@@ -480,7 +471,7 @@ export default function GroundTrackPanel({ orbital, bare = false }: GroundTrackP
       const segments = splitAtAntimeridian(future);
       futurePolylineRef.current.setLatLngs(segments);
     }
-  }, [orbital, computeFutureTrack, getCurrentTime]);
+  }, [orbital, computeFutureTrack, getCurrentTime, trailRef]);
 
   const headerRight = (
     <Link

@@ -9,7 +9,12 @@
 import { CHANNEL_CATALOG } from "@/lib/telemetry/channel-catalog";
 import type { LightstreamerChannel } from "@/lib/types";
 
-export type SampleScenario = "quiet" | "spacewalk" | "arrival";
+export const SAMPLE_SCENARIOS = ["quiet", "spacewalk", "arrival", "trouble"] as const;
+export type SampleScenario = (typeof SAMPLE_SCENARIOS)[number];
+
+export function isSampleScenario(value: string | null): value is SampleScenario {
+  return (SAMPLE_SCENARIOS as readonly string[]).includes(value ?? "");
+}
 
 const QUIET: Record<string, string> = {
   // Power
@@ -94,13 +99,36 @@ const ARRIVAL: Record<string, string> = {
   CSASSRMS002: "4", CSASSRMS011: "2",
 };
 
+/**
+ * Off-normal readings side by side, to exercise the warning styles: stale
+ * air, no guidance sources, a radio out of sync and charger slots that have
+ * stopped or failed. Not a realistic combination.
+ */
+const TROUBLE: Record<string, string> = {
+  // CO₂ elevated in Tranquility and high in Destiny
+  NODE3000003: "5.20", USLAB000055: "7.40",
+  // No navigation, rate or position source
+  USLAB000013: "0", USLAB000014: "0", USLAB000015: "0",
+  // Space-to-space radio not in sync
+  USLAB000101: "0",
+  // One charger on: a slot charging, one stopped by its switch, one over temperature
+  AIRLOCK000011: "28.1", AIRLOCK000012: "2.2",
+  AIRLOCK000023: "1", AIRLOCK000024: "3", AIRLOCK000025: "6",
+};
+
+const EXTRA: Record<SampleScenario, Record<string, string>> = {
+  quiet: {},
+  spacewalk: SPACEWALK,
+  arrival: ARRIVAL,
+  trouble: TROUBLE,
+};
+
 /** Every subscribed channel with a sample value; unlisted channels read "0". */
 export function sampleChannels(
   scenario: SampleScenario = "quiet",
   now: number = Date.now()
 ): Record<string, LightstreamerChannel> {
-  const extra = scenario === "spacewalk" ? SPACEWALK : scenario === "arrival" ? ARRIVAL : {};
-  const values = { ...QUIET, ...extra };
+  const values = { ...QUIET, ...EXTRA[scenario] };
   const channels: Record<string, LightstreamerChannel> = {};
   for (const { id } of CHANNEL_CATALOG) {
     channels[id] = { value: values[id] ?? "0", status: "24", timestamp: now };

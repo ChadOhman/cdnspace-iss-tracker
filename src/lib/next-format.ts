@@ -72,3 +72,15 @@ export function radiationRiskText(risk: string, t: Translate, locale: string): s
   const key = RADIATION_RISK_KEYS[risk];
   return key ? t(key).toLocaleLowerCase(locale) : risk;
 }
+
+/** With no message from the server for this long, what is on screen may be out of date. */
+export const STREAM_DELAY_MS = 10 * 60 * 1000;
+
+/**
+ * True when the live stream has gone quiet: it has delivered something before,
+ * and nothing for more than ten minutes. A connection can stay open and stall.
+ */
+export function isStreamDelayed(lastUpdateMs: number | null, nowMs: number | null): boolean {
+  if (lastUpdateMs === null || nowMs === null) return false;
+  return nowMs - lastUpdateMs > STREAM_DELAY_MS;
+}

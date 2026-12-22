@@ -8,8 +8,10 @@ import {
   formatCoords,
   formatDuration,
   formatPeriod,
+  isStreamDelayed,
   kpLabelText,
   radiationRiskText,
+  STREAM_DELAY_MS,
 } from "../next-format";
 import { TRANSLATIONS, type Locale } from "../i18n";
 import { classifyKp, classifyRadiationRisk } from "../pollers/solar";
@@ -124,5 +126,33 @@ describe("space weather words", () => {
     expect(fr("next.xray")).toBe("Rayons X");
     expect(en("next.colon")).toBe(":");
     expect(fr("next.colon")).toBe("\u00a0:");
+  });
+});
+
+describe("isStreamDelayed", () => {
+  const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
+
+  it("is false while messages keep arriving", () => {
+    expect(isStreamDelayed(NOW - 1_000, NOW)).toBe(false);
+    expect(isStreamDelayed(NOW - STREAM_DELAY_MS, NOW)).toBe(false);
+  });
+
+  it("is true once nothing has arrived for more than ten minutes", () => {
+    expect(isStreamDelayed(NOW - STREAM_DELAY_MS - 1, NOW)).toBe(true);
+    expect(isStreamDelayed(NOW - 3 * 60 * 60 * 1000, NOW)).toBe(true);
+  });
+
+  it("is false before the first message and before the clock is known", () => {
+    expect(isStreamDelayed(null, NOW)).toBe(false);
+    expect(isStreamDelayed(NOW - STREAM_DELAY_MS - 1, null)).toBe(false);
+  });
+
+  it("has the warning text in both languages", () => {
+    for (const locale of ["en", "fr"] as Locale[]) {
+      expect(TRANSLATIONS[locale].next.feedDelayed).toBeTruthy();
+      expect(TRANSLATIONS[locale].next.feedDelayedHint).toBeTruthy();
+      expect(TRANSLATIONS[locale].next.relayNone).toBeTruthy();
+      expect(TRANSLATIONS[locale].sys.relaysNone).toBeTruthy();
+    }
   });
 });

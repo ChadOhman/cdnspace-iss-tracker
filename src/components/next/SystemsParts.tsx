@@ -98,15 +98,28 @@ export function Num({ value, unit }: { value: string; unit?: string }) {
   );
 }
 
-/** On / Off as a pill; "on" reads as normal, "off" carries no judgement. */
-export function OnOff({ on, onLabel, offLabel }: { on: boolean; onLabel?: string; offLabel?: string }) {
+/**
+ * On / Off as a pill. "On" reads as normal. "Off" carries no judgement unless
+ * `offTone` says that off is itself worth noticing (a lost lock, say).
+ */
+export function OnOff({
+  on,
+  onLabel,
+  offLabel,
+  offTone = "none",
+}: {
+  on: boolean;
+  onLabel?: string;
+  offLabel?: string;
+  offTone?: Tone;
+}) {
   const { t } = useLocale();
   return (
     <StatePill
       state={
         on
           ? { label: onLabel ?? t("sys.on"), tone: "ok" }
-          : { label: offLabel ?? t("sys.off"), tone: "none" }
+          : { label: offLabel ?? t("sys.off"), tone: offTone }
       }
     />
   );

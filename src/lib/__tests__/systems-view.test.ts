@@ -19,6 +19,7 @@ import {
   decodeRsAttitudeMode,
   decodeRsDynamicMode,
   decodeRsStationMode,
+  isSourceMissing,
   judgeGnc,
   decodeValve,
   OGS_STATUS,
@@ -38,6 +39,7 @@ import {
   momentumPercent,
   momentumTone,
   russianSegment,
+  tileWords,
   isSuitOnStandby,
   scalePercent,
   waterTone,
@@ -229,5 +231,81 @@ describe("summary rules for the remaining systems", () => {
     expect(count).toBe(quiet.systems.mdms.length);
     expect(groups[0].group).toBe("cnc");
     expect(groups.map((g) => g.group)).toContain("pvcu");
+  });
+});
+
+describe("one-line system tiles", () => {
+  const quiet = deriveTelemetry(sampleChannels("quiet", 0));
+  const spacewalk = deriveTelemetry(sampleChannels("spacewalk", 0));
+  const arrival = deriveTelemetry(sampleChannels("arrival", 0));
+
+  it("shows words where NASA sends codes", () => {
+    // The readings themselves are bare codes.
+    expect(quiet.robotics.ssrms.baseLocation).toBe("7");
+    expect(quiet.robotics.ssrms.tipLeeStatus).toBe("0");
+    expect(quiet.airlock.crewLockPump).toBe("0");
+
+    expect(tileWords(quiet)).toMatchObject({
+      armBase: decodeArmBase("7"),
+      armFreeEnd: "Released",
+      pump: "Off",
+    });
+    expect(tileWords(spacewalk).pump).toBe("On");
+    expect(tileWords(arrival).armFreeEnd).toBe(decodeArmTip("2").label);
+  });
+
+  it("never shows a bare number for a coded reading", () => {
+    for (const telemetry of [quiet, spacewalk, arrival]) {
+      const words = tileWords(telemetry);
+      for (const word of [words.armBase, words.armFreeEnd, words.pump]) {
+        expect(word).not.toMatch(/^\d+$/);
+      }
+    }
+  });
+
+  it("agrees with the Systems view about how full the gyroscopes are", () => {
+    expect(tileWords(quiet).momentumPercent).toBeCloseTo(momentumPercent(quiet));
+    // NASA's percentage channel empty: worked out from the two momentum readings, not 0.
+    const noPercent = { ...quiet, attitude: { ...quiet.attitude, momentumPercent: 0 } };
+    expect(tileWords(noPercent).momentumPercent).toBeCloseTo((4480 / 19140) * 100);
+  });
+});
+
+describe("guidance sources", () => {
+  it("flags a source that reports none", () => {
+    expect(isSourceMissing("None")).toBe(true);
+    expect(isSourceMissing(" none ")).toBe(true);
+  });
+
+  it("does not judge a named source or an empty reading", () => {
+    for (const value of ["GPS 1", "GPS 2", "Russian Segment", "RGA 1", ""]) {
+      expect(isSourceMissing(value)).toBe(false);
+    }
+  });
+});
+
+describe("the trouble sample", () => {
+  const trouble = deriveTelemetry(sampleChannels("trouble", 0));
+
+  it("carries each warning the Systems view has to show", () => {
+    expect(co2Tone(trouble.eclss.co2Mmhg)).toBe("warn");
+    expect(co2Tone(trouble.eclss.uslabCo2Mmhg)).toBe("bad");
+    expect(isSourceMissing(trouble.attitude.navSource)).toBe(true);
+    expect(isSourceMissing(trouble.attitude.rateSource)).toBe(true);
+    expect(isSourceMissing(trouble.attitude.stateVectorSource)).toBe(true);
+    expect(trouble.comms.frameSyncLock).toBe(false);
+    expect(trouble.emuBatteries.active).toBe(true);
+    expect(trouble.emuBatteries.bcas[0].channels.slice(0, 3).map((slot) => decodeChargerSlot(slot).tone)).toEqual([
+      "info",
+      "warn",
+      "bad",
+    ]);
+  });
+
+  it("leaves the quiet sample free of those warnings", () => {
+    const quiet = deriveTelemetry(sampleChannels("quiet", 0));
+    expect(co2Tone(quiet.eclss.co2Mmhg)).toBe("ok");
+    expect(isSourceMissing(quiet.attitude.navSource)).toBe(false);
+    expect(quiet.comms.frameSyncLock).toBe(true);
   });
 });
