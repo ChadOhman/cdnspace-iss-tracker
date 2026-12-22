@@ -33,7 +33,7 @@ export function useHash(): string {
 
 /**
  * Sample telemetry for working on the systems views while NASA's feed is down.
- * Development only: add `?sample=quiet` or `?sample=spacewalk` to the address.
+ * Development only: add `?sample=quiet`, `?sample=spacewalk` or `?sample=arrival` to the address.
  * In a production build this is always null and the sample data is not bundled.
  */
 export function useSampleTelemetry(): ISSTelemetry | null {
@@ -41,7 +41,7 @@ export function useSampleTelemetry(): ISSTelemetry | null {
   useEffect(() => {
     if (process.env.NODE_ENV === "development") {
       const scenario = new URLSearchParams(window.location.search).get("sample");
-      if (scenario !== "quiet" && scenario !== "spacewalk") return;
+      if (scenario !== "quiet" && scenario !== "spacewalk" && scenario !== "arrival") return;
       let cancelled = false;
       Promise.all([import("./sample-telemetry"), import("@/lib/telemetry/lightstreamer-client")]).then(
         ([fixture, client]) => {

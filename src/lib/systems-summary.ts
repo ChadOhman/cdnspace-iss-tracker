@@ -149,3 +149,129 @@ export function waterTone(telemetry: ISSTelemetry): Tone {
     decodeProcessor(OGS_STATUS, e.ogsStatus).tone,
   ]);
 }
+
+// ─── Attitude, thermal, Russian segment, computers ───────────────────────────
+
+/**
+ * Gyro momentum as a share of capacity. NASA sends the percentage directly;
+ * if that channel is empty it is worked out from the two momentum readings.
+ */
+export function momentumPercent(telemetry: ISSTelemetry): number {
+  const a = telemetry.attitude;
+  if (a.momentumPercent > 0) return a.momentumPercent;
+  return a.momentumCapacity > 0 ? (a.momentumSaturation / a.momentumCapacity) * 100 : 0;
+}
+
+/** The tracker's long-standing thresholds: above 80% red, above 50% amber. */
+export function momentumTone(percent: number): Tone {
+  if (percent > 80) return "bad";
+  if (percent > 50) return "warn";
+  return "ok";
+}
+
+/** Coolant loop fill: below 30% red, below 60% amber (the tracker's existing rule). */
+export function coolantTone(percent: number): Tone {
+  if (percent < 30) return "bad";
+  if (percent < 60) return "warn";
+  return "none";
+}
+
+/** Attitude chip: an alarm outranks everything, then gyro momentum. */
+export function attitudeTone(telemetry: ISSTelemetry): Tone {
+  const a = telemetry.attitude;
+  if (a.stationAlarm !== 0 || a.gyroAlarm !== 0) return "bad";
+  return momentumTone(momentumPercent(telemetry));
+}
+
+/** Numeric value of a raw channel, 0 when it is absent or not a number. */
+export function channelNumber(telemetry: ISSTelemetry, id: string): number {
+  const raw = telemetry.channels[id]?.value;
+  return raw ? parseFloat(raw) || 0 : 0;
+}
+
+export interface RussianSegment {
+  stationMode: number;
+  attitudeMode: number;
+  dynamicMode: number;
+  motionMaster: boolean;
+  freeDriftPrep: boolean;
+  thrustersTerminated: boolean;
+  dockingFlag: boolean;
+  hooksClosed: boolean;
+  ports: Array<{ key: string; docked: boolean }>;
+  kurs: {
+    active: boolean;
+    failure: boolean;
+    rangeM: number;
+    rangeRateMs: number;
+    set1: boolean;
+    set2: boolean;
+    capture: boolean;
+    targetAcquired: boolean;
+    functional: boolean;
+    standby: boolean;
+    testMode: boolean;
+  };
+}
+
+/** The Russian segment channels (RUSSEG000001 to 025), read into named fields. */
+export function russianSegment(telemetry: ISSTelemetry): RussianSegment {
+  const n = (suffix: string) => channelNumber(telemetry, `RUSSEG0000${suffix}`);
+  const on = (suffix: string) => n(suffix) === 1;
+  const kurs = {
+    failure: on("04"),
+    rangeM: n("05"),
+    rangeRateMs: n("06"),
+    set1: on("02"),
+    set2: on("03"),
+    capture: on("08"),
+    targetAcquired: on("09"),
+    functional: on("10"),
+    standby: on("11"),
+    testMode: on("07"),
+  };
+  return {
+    stationMode: n("01"),
+    attitudeMode: n("21"),
+    dynamicMode: n("25"),
+    motionMaster: on("22"),
+    freeDriftPrep: on("23"),
+    thrustersTerminated: on("24"),
+    dockingFlag: on("12"),
+    hooksClosed: on("20"),
+    ports: [
+      { key: "smForward", docked: on("13") },
+      { key: "smAft", docked: on("14") },
+      { key: "smNadir", docked: on("15") },
+      { key: "fgbNadir", docked: on("16") },
+      { key: "smNadirUdm", docked: on("17") },
+      { key: "mrm1", docked: on("18") },
+      { key: "mrm2", docked: on("19") },
+    ],
+    kurs: {
+      ...kurs,
+      active:
+        kurs.set1 || kurs.set2 || kurs.testMode || kurs.capture || kurs.targetAcquired ||
+        kurs.functional || kurs.standby || kurs.rangeM > 0,
+    },
+  };
+}
+
+/** Display order of the computer groups. */
+export const COMPUTER_GROUPS = [
+  "cnc", "gnc", "icz", "pmcu", "lab", "node", "airlock", "truss", "pvcu", "payload",
+] as const;
+
+/** Computers bucketed by group, in display order; unknown groups go last. */
+export function computersByGroup(
+  telemetry: ISSTelemetry
+): Array<{ group: string; items: ISSTelemetry["systems"]["mdms"] }> {
+  const buckets = new Map<string, ISSTelemetry["systems"]["mdms"]>();
+  for (const m of telemetry.systems.mdms) {
+    if (!buckets.has(m.group)) buckets.set(m.group, []);
+    buckets.get(m.group)!.push(m);
+  }
+  const known: string[] = COMPUTER_GROUPS.filter((g) => buckets.has(g));
+  const extra = [...buckets.keys()].filter((g) => !known.includes(g));
+  return [...known, ...extra].map((group) => ({ group, items: buckets.get(group)! }));
+}

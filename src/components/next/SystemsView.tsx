@@ -1,15 +1,17 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { memo } from "react";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import { regionVisibility } from "@/lib/tdrs";
 import type { ISSTelemetry, OrbitalState } from "@/lib/types";
 import {
+  decodeArmTip,
   decodeCharger,
   decodeChargerSlot,
   decodeProcessor,
   decodePump,
+  decodeRsStationMode,
   decodeValve,
   OGS_STATUS,
   UPA_STATUS,
@@ -20,86 +22,93 @@ import {
 import {
   AIR_SCALE,
   airlockActivity,
+  attitudeTone,
   chamberState,
   chargerSlots,
   co2Tone,
   computerHealth,
   isSuitOnStandby,
+  russianSegment,
   scalePercent,
   TYPICAL_RANGE,
   waterTone,
   worstTone,
 } from "@/lib/systems-summary";
 import { ReadingsTable } from "./ReadingsTable";
+import { AttitudeCard, CommsCard } from "./AttitudeCommsCards";
+import { PowerCard, ThermalCard } from "./PowerThermalCards";
+import { ComputersCard, RoboticsCard, RussianCard } from "./StationCards";
+import { CardHeading, Row, StatePill, TONE_WORD, Waiting } from "./SystemsParts";
 
 interface SystemsViewProps {
   telemetry: ISSTelemetry | null;
   orbital: OrbitalState | null;
-  /** Systems that have not been redesigned yet: their existing panels. */
-  children: ReactNode;
 }
 
-export function SystemsView({ telemetry, orbital, children }: SystemsViewProps) {
+/**
+ * The dashboard shell re-renders on every animation frame (its clock comes from
+ * TimeContext), so everything below is memoised: the cards redraw only when a
+ * new telemetry message arrives, and the glance strip when the orbit updates.
+ */
+export const SystemsView = memo(function SystemsView({ telemetry, orbital }: SystemsViewProps) {
+  return (
+    <>
+      <GlanceStrip telemetry={telemetry} orbital={orbital} />
+      <SystemCards telemetry={telemetry} />
+    </>
+  );
+});
+
+const SystemCards = memo(function SystemCards({ telemetry }: { telemetry: ISSTelemetry | null }) {
   const { t } = useLocale();
 
   return (
     <>
-      <GlanceStrip telemetry={telemetry} orbital={orbital} />
+      {/* Without telemetry the cards hold one line each, so they sit in a grid. */}
+      <div className={telemetry ? "nx-systems" : "nx-systems nx-systems-waiting"}>
+        <section className="nx-card nx-col" aria-labelledby="nx-air-water">
+          <CardHeading id="nx-air-water" title={t("sys.airWater")} sub={t("sys.airWaterSub")} />
+          {telemetry ? <AirAndWater telemetry={telemetry} /> : <Waiting />}
+        </section>
 
-      <section className="nx-card nx-col" aria-labelledby="nx-air-water">
-        <CardHeading id="nx-air-water" title={t("sys.airWater")} sub={t("sys.airWaterSub")} />
-        {telemetry ? <AirAndWater telemetry={telemetry} /> : <Waiting />}
-      </section>
+        <section className="nx-card nx-col" aria-labelledby="nx-airlock">
+          <CardHeading id="nx-airlock" title={t("sys.airlockSuits")} sub={t("sys.airlockSub")} />
+          {telemetry ? <AirlockAndSuits telemetry={telemetry} /> : <Waiting />}
+        </section>
 
-      <section className="nx-card nx-col" aria-labelledby="nx-airlock">
-        <CardHeading id="nx-airlock" title={t("sys.airlockSuits")} sub={t("sys.airlockSub")} />
-        {telemetry ? <AirlockAndSuits telemetry={telemetry} /> : <Waiting />}
-      </section>
-
-      <section className="nx-col" aria-labelledby="nx-more-systems">
-        <CardHeading id="nx-more-systems" title={t("sys.moreSystems")} sub={t("sys.moreSystemsSub")} />
-        <div className="nx-panels">{children}</div>
-      </section>
+        <PowerCard telemetry={telemetry} />
+        <ThermalCard telemetry={telemetry} />
+        <AttitudeCard telemetry={telemetry} />
+        <CommsCard telemetry={telemetry} />
+        <RoboticsCard telemetry={telemetry} />
+        <RussianCard telemetry={telemetry} />
+        <ComputersCard telemetry={telemetry} />
+      </div>
 
       <ReadingsTable channels={telemetry?.channels ?? null} />
     </>
   );
-}
+});
 
-function CardHeading({ id, title, sub }: { id: string; title: string; sub: string }) {
-  return (
-    <div>
-      <h2 id={id} className="nx-h2">
-        {title}
-      </h2>
-      <p className="nx-sub nx-lede">{sub}</p>
-    </div>
-  );
-}
-
-function Waiting() {
-  const { t } = useLocale();
-  return <p className="nx-waiting">{t("sys.waitingCard")}</p>;
-}
-
-const TONE_WORD: Record<Tone, string | null> = {
-  ok: "sys.toneOk",
-  info: "sys.toneInfo",
-  warn: "sys.toneWarn",
-  bad: "sys.toneBad",
-  none: null,
+/** Which card each at-a-glance chip jumps to. */
+const CHIP_TARGET: Record<string, string> = {
+  air: "nx-air-water",
+  water: "nx-air-water",
+  power: "nx-power",
+  thermal: "nx-thermal",
+  attitude: "nx-attitude",
+  comms: "nx-comms",
+  computers: "nx-computers",
+  airlock: "nx-airlock",
+  robotics: "nx-robotics",
+  russian: "nx-russian",
 };
 
-/** A state name in a tinted pill. The tone is also spoken, never colour alone. */
-function StatePill({ state }: { state: DecodedState }) {
-  const { t } = useLocale();
-  const word = TONE_WORD[state.tone];
-  return (
-    <span className={`nx-state nx-tone-${state.tone}`}>
-      {state.label}
-      {word && <span className="nx-sr"> ({t(word)})</span>}
-    </span>
-  );
+function jumpTo(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
 }
 
 // ─── At a glance ─────────────────────────────────────────────────────────────
@@ -147,8 +156,11 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
       {
         key: "attitude",
         name: t("sys.attitude"),
-        value: `${telemetry.attitude.cmgsOnline}/4 ${t("sys.gyros")}`,
-        tone: "none",
+        value:
+          telemetry.attitude.stationAlarm !== 0 || telemetry.attitude.gyroAlarm !== 0
+            ? t("sys.alarmShort")
+            : `${telemetry.attitude.cmgsOnline}/4 ${t("sys.gyros")}`,
+        tone: attitudeTone(telemetry),
       },
       { key: "comms", name: t("sys.comms"), value: comms, tone: "none" },
       {
@@ -163,6 +175,18 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
         value: activity.quiet ? t("sys.quietShort") : t("sys.activeShort"),
         tone: activity.quiet ? "none" : "info",
       },
+      {
+        key: "robotics",
+        name: t("sys.robotics"),
+        value: t("sys.armFreeEndIs").replace("{state}", decodeArmTip(telemetry.robotics.ssrms.tipLeeStatus).label),
+        tone: "none",
+      },
+      {
+        key: "russian",
+        name: t("sys.russian"),
+        value: decodeRsStationMode(russianSegment(telemetry).stationMode).label,
+        tone: decodeRsStationMode(russianSegment(telemetry).stationMode).tone,
+      },
     ];
   } else {
     // Only relay coverage is worked out here; everything else needs NASA's feed.
@@ -175,6 +199,8 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
       "comms",
       "computers",
       "airlock",
+      "robotics",
+      "russian",
     ].map((key) => ({
       key,
       name: t(`sys.${key}`),
@@ -188,13 +214,15 @@ function GlanceStrip({ telemetry, orbital }: { telemetry: ISSTelemetry | null; o
       {items.map((item) => {
         const word = TONE_WORD[item.tone];
         return (
-          <li key={item.key} className="nx-glance-item">
-            <span className={`nx-dot nx-dot-tone-${item.tone}`} aria-hidden="true" />
-            <span className="nx-label">{item.name}</span>
-            <span className="nx-glance-value">
-              {item.value}
-              {word && <span className="nx-sr"> ({t(word)})</span>}
-            </span>
+          <li key={item.key}>
+            <button type="button" className="nx-glance-item" onClick={() => jumpTo(CHIP_TARGET[item.key])}>
+              <span className={`nx-dot nx-dot-tone-${item.tone}`} aria-hidden="true" />
+              <span className="nx-label">{item.name}</span>
+              <span className="nx-glance-value">
+                {item.value}
+                {word && <span className="nx-sr"> ({t(word)})</span>}
+              </span>
+            </button>
           </li>
         );
       })}
@@ -466,15 +494,6 @@ function AirlockAndSuits({ telemetry }: { telemetry: ISSTelemetry }) {
         </div>
       </div>
     </>
-  );
-}
-
-function Row({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div className="nx-kv">
-      <span className="nx-kv-name">{name}</span>
-      <span className="nx-kv-value">{children}</span>
-    </div>
   );
 }
 

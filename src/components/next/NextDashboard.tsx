@@ -24,22 +24,16 @@ import { useHash, useNextPasses, useNow, useSampleTelemetry, useStationEvents } 
 import { SystemsView } from "./SystemsView";
 
 import OrbitalParamsPanel from "@/components/panels/OrbitalParamsPanel";
-import SystemsHealthPanel from "@/components/panels/SystemsHealthPanel";
 import SpaceWeatherPanel from "@/components/panels/SpaceWeatherPanel";
 import PassPredictionPanel from "@/components/panels/PassPredictionPanel";
 import LiveVideoPanel from "@/components/panels/LiveVideoPanel";
 import TimelinePanel from "@/components/panels/TimelinePanel";
-import SolarArrayPanel from "@/components/panels/SolarArrayPanel";
 import EventBannerPanel from "@/components/panels/EventBannerPanel";
 import CrewRosterPanel from "@/components/panels/CrewRosterPanel";
 import AttitudePanel from "@/components/panels/AttitudePanel";
-import ModuleTempsPanel from "@/components/panels/ModuleTempsPanel";
 import UpcomingEventsPanel from "@/components/panels/UpcomingEventsPanel";
 import DayNightPanel from "@/components/panels/DayNightPanel";
 import TdrsPanel from "@/components/panels/TdrsPanel";
-import CommsPanel from "@/components/panels/CommsPanel";
-import Canadarm2Panel from "@/components/panels/Canadarm2Panel";
-import RussianSegmentPanel from "@/components/panels/RussianSegmentPanel";
 import DockingPortsPanel from "@/components/panels/DockingPortsPanel";
 
 // Leaflet needs the browser, so the map never renders on the server.
@@ -386,15 +380,7 @@ export function NextDashboard() {
         </div>
       )}
       {view === "systems" && (
-        <SystemsView telemetry={telemetryPaused ? null : telemetry} orbital={orbital}>
-          <SolarArrayPanel telemetry={telemetry} />
-          <ModuleTempsPanel telemetry={telemetry} />
-          <AttitudePanel telemetry={telemetry} />
-          <CommsPanel telemetry={telemetry} />
-          <Canadarm2Panel telemetry={telemetry} />
-          <RussianSegmentPanel telemetry={telemetry} />
-          <SystemsHealthPanel telemetry={telemetry} />
-        </SystemsView>
+        <SystemsView telemetry={telemetryPaused ? null : telemetry} orbital={orbital} />
       )}
 
       {view === "crew" && (
