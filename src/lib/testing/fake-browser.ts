@@ -1,16 +1,46 @@
 /**
  * A stand-in for the browser in tests of the reader's saved choices: storage
- * that can be made to fail, and the events a page listens for. The tests run
- * without a browser, so this is put where `window` would be.
+ * and cookies that can be made to fail, and the events a page listens for.
+ * The tests run without a browser, so this is put where `window` would be.
  */
 
 type Listener = (event: { key: string | null }) => void;
 
-export function fakeBrowser({ blocked = false }: { blocked?: boolean } = {}) {
+export function fakeBrowser({
+  blocked = false,
+  cookiesBlocked = false,
+  protocol = "https:",
+}: {
+  /** Storage throws, as in some private modes. */
+  blocked?: boolean;
+  /** Cookies throw too. */
+  cookiesBlocked?: boolean;
+  protocol?: "https:" | "http:";
+} = {}) {
   const items = new Map<string, string>();
+  /** Cookies by name, with their values as written (still encoded). */
+  const cookies = new Map<string, string>();
+  /** Every text assigned to `document.cookie`, attributes included. */
+  const cookieWrites: string[] = [];
   const listeners = new Map<string, Set<Listener>>();
   const browser = {
     items,
+    cookies,
+    cookieWrites,
+    location: { protocol },
+    document: {
+      get cookie(): string {
+        if (cookiesBlocked) throw new Error("cookies are blocked");
+        return [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+      },
+      set cookie(text: string) {
+        if (cookiesBlocked) throw new Error("cookies are blocked");
+        cookieWrites.push(text);
+        const pair = text.split(";")[0];
+        const eq = pair.indexOf("=");
+        cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+      },
+    },
     localStorage: {
       getItem: (key: string) => {
         if (blocked) throw new Error("storage is blocked");

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { JetBrains_Mono } from "next/font/google";
 import { LocaleProvider } from "@/context/LocaleContext";
 import { TimeProvider } from "@/context/TimeContext";
@@ -6,6 +7,8 @@ import { EventProvider } from "@/context/EventContext";
 import { UnitsProvider } from "@/context/UnitsContext";
 import { BuyMeACoffee } from "@/components/BuyMeACoffee";
 import { SkipLink } from "@/components/SkipLink";
+import { PAGE_LANGUAGE } from "@/lib/i18n";
+import { preferencesFromCookies } from "@/lib/server-preferences";
 import "./globals.css";
 
 const jetbrainsMono = JetBrains_Mono({
@@ -47,13 +50,19 @@ export const viewport: Viewport = {
   // Note: no maximumScale — users must be able to pinch-zoom (WCAG 1.4.4).
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The reader's saved language, units and clock, from their cookies, so the
+  // page arrives the way they left it. Reading cookies means every page is
+  // rendered for each request and none is built ahead of time.
+  const cookieStore = await cookies();
+  const preferences = preferencesFromCookies((name) => cookieStore.get(name)?.value);
+
   return (
-    <html lang="en" className={jetbrainsMono.variable}>
+    <html lang={PAGE_LANGUAGE[preferences.locale]} className={jetbrainsMono.variable}>
       <head>
         <link
           rel="stylesheet"
@@ -63,7 +72,17 @@ export default function RootLayout({
         />
       </head>
       <body>
-        <LocaleProvider><SkipLink /><TimeProvider><EventProvider><UnitsProvider><main id="main">{children}</main><BuyMeACoffee /></UnitsProvider></EventProvider></TimeProvider></LocaleProvider>
+        <LocaleProvider initialLocale={preferences.locale}>
+          <SkipLink />
+          <TimeProvider initialClock={preferences.clock} initialZone={preferences.zone}>
+            <EventProvider>
+              <UnitsProvider initialUnits={preferences.units}>
+                <main id="main">{children}</main>
+                <BuyMeACoffee />
+              </UnitsProvider>
+            </EventProvider>
+          </TimeProvider>
+        </LocaleProvider>
       </body>
     </html>
   );

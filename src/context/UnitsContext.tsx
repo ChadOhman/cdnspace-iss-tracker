@@ -28,10 +28,17 @@ interface UnitsContextValue {
 
 const UnitsContext = createContext<UnitsContextValue | null>(null);
 
-export function UnitsProvider({ children }: { children: ReactNode }) {
-  // The saved choice. The server cannot see it, so the first render is in
-  // the default units and the page switches as soon as it is running.
-  const saved = useSyncExternalStore(subscribeUnits, readStoredUnits, () => DEFAULT_UNITS);
+export function UnitsProvider({
+  children,
+  initialUnits = DEFAULT_UNITS,
+}: {
+  children: ReactNode;
+  /** The units the server rendered in, from the reader's cookie. */
+  initialUnits?: UnitSystem;
+}) {
+  // The saved choice. The first render, on the server and while the page
+  // starts, uses what the server read from the cookie, so the two match.
+  const saved = useSyncExternalStore(subscribeUnits, readStoredUnits, () => initialUnits);
   const [pageUnits, setPageUnits] = useState<UnitSystem | null>(null);
   const units = pageUnits ?? saved;
 

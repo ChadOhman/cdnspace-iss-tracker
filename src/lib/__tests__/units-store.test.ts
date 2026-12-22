@@ -111,8 +111,8 @@ describe("createStoredChoice", () => {
 
   it("keeps two choices separate, each with its own memory and its own listeners", () => {
     const browser = fakeBrowser();
-    const colour = createStoredChoice({ key: "test.colour", values: ["red", "blue"] as const, fallback: "red" });
-    const size = createStoredChoice({ key: "test.size", values: ["small", "large"] as const, fallback: "small" });
+    const colour = createStoredChoice({ key: "test.colour", cookie: "test_colour", values: ["red", "blue"] as const, fallback: "red" });
+    const size = createStoredChoice({ key: "test.size", cookie: "test_size", values: ["small", "large"] as const, fallback: "small" });
     let colourTold = 0;
     let sizeTold = 0;
     const stopColour = colour.subscribe(() => {
@@ -128,6 +128,7 @@ describe("createStoredChoice", () => {
     expect(size.read()).toBe("small");
     expect(browser.items.get("test.colour")).toBe("blue");
     expect(browser.items.has("test.size")).toBe(false);
+    expect([...browser.cookies]).toEqual([["test_colour", "blue"]]);
     expect([colourTold, sizeTold]).toEqual([1, 0]);
     stopColour();
     stopSize();
@@ -135,13 +136,14 @@ describe("createStoredChoice", () => {
 
   it("re-reads everything when storage is cleared in another tab", () => {
     const browser = fakeBrowser();
-    const colour = createStoredChoice({ key: "test.colour", values: ["red", "blue"] as const, fallback: "red" });
+    const colour = createStoredChoice({ key: "test.colour", cookie: "test_colour", values: ["red", "blue"] as const, fallback: "red" });
     let told = 0;
     const stop = colour.subscribe(() => {
       told += 1;
     });
     colour.store("blue");
     browser.items.clear();
+    browser.cookies.clear();
     // The browser reports a cleared storage with no key.
     browser.dispatchEvent({ type: "storage" });
     expect(colour.read()).toBe("red");
