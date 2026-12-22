@@ -1,12 +1,19 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { DEFAULT_UNITS, readStoredUnits, storeUnits, subscribeUnits, type UnitSystem } from "@/lib/units-store";
 
-export type UnitSystem = "metric" | "imperial";
+export type { UnitSystem };
 
 interface UnitsContextValue {
   units: UnitSystem;
+  /** The reader's own choice. Saved in this browser for their next visit. */
   setUnits: (units: UnitSystem) => void;
+  /**
+   * Units for this page only, such as ones given in its address. Not saved.
+   * `null` goes back to the reader's own choice.
+   */
+  setPageUnits: (units: UnitSystem | null) => void;
   /** Convert psi to display unit (kPa or psi) */
   pressure: (psi: number) => { value: number; unit: string };
   /** Convert lb/hr to display unit (kg/hr or lb/hr) */
@@ -22,7 +29,16 @@ interface UnitsContextValue {
 const UnitsContext = createContext<UnitsContextValue | null>(null);
 
 export function UnitsProvider({ children }: { children: ReactNode }) {
-  const [units, setUnits] = useState<UnitSystem>("metric");
+  // The saved choice. The server cannot see it, so the first render is in
+  // the default units and the page switches as soon as it is running.
+  const saved = useSyncExternalStore(subscribeUnits, readStoredUnits, () => DEFAULT_UNITS);
+  const [pageUnits, setPageUnits] = useState<UnitSystem | null>(null);
+  const units = pageUnits ?? saved;
+
+  const setUnits = useCallback((next: UnitSystem) => {
+    setPageUnits(null);
+    storeUnits(next);
+  }, []);
 
   const pressure = (psi: number) =>
     units === "metric"
@@ -50,7 +66,7 @@ export function UnitsProvider({ children }: { children: ReactNode }) {
       : { value: celsius * 9 / 5 + 32, unit: "°F" };
 
   return (
-    <UnitsContext.Provider value={{ units, setUnits, pressure, flowRate, distance, speed, temperature }}>
+    <UnitsContext.Provider value={{ units, setUnits, setPageUnits, pressure, flowRate, distance, speed, temperature }}>
       {children}
     </UnitsContext.Provider>
   );

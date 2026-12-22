@@ -126,7 +126,7 @@ export function WallDisplay() {
 
   const { t, locale, setPageLocale } = useLocale();
   const { mode, setMode, formatTime, clockFormat, setClockFormat, clockLabel } = useTime();
-  const { distance, speed, setUnits } = useUnits();
+  const { distance, speed, setPageUnits } = useUnits();
   const { activeEvent: contextEvent } = useEvent();
   const now = useDashboardNow();
 
@@ -146,8 +146,11 @@ export function WallDisplay() {
     return () => setPageLocale(null);
   }, [config.locale, setPageLocale]);
   useEffect(() => {
-    if (config.units) setUnits(config.units);
-  }, [config.units, setUnits]);
+    if (!config.units) return;
+    // For this screen only, as with the language.
+    setPageUnits(config.units);
+    return () => setPageUnits(null);
+  }, [config.units, setPageUnits]);
   useEffect(() => {
     if (config.clock) setClockFormat(config.clock);
   }, [config.clock, setClockFormat]);
