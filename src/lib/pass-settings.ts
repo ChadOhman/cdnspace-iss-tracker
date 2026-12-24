@@ -50,8 +50,24 @@ export function subscribeMinElev(onChange: () => void): () => void {
   };
 }
 
-/** The address that lists passes for a place. Without a setting the server uses its own default. */
+/**
+ * Decimal places of a coordinate that leave the browser. Two is about a
+ * kilometre: enough for the pass list, and not an address. The predictor
+ * works in 30 second steps, so a closer position would not list better times.
+ */
+export const PASS_COORD_DECIMALS = 2;
+
+/** A coordinate as it is sent: rounded, with no trailing zeros and no "-0". */
+export function roundPassCoord(value: string | number): string {
+  const rounded = Number(Number(value).toFixed(PASS_COORD_DECIMALS));
+  return String(rounded === 0 ? 0 : rounded);
+}
+
+/**
+ * The address that lists passes for a place. The place is rounded here, so no
+ * caller can send an exact position. Without a setting the server uses its own default.
+ */
 export function passesUrl(lat: string | number, lon: string | number, minElev?: number | null): string {
-  const base = `/api/passes?lat=${lat}&lon=${lon}`;
+  const base = `/api/passes?lat=${roundPassCoord(lat)}&lon=${roundPassCoord(lon)}`;
   return minElev === null || minElev === undefined ? base : `${base}&minElev=${minElev}`;
 }

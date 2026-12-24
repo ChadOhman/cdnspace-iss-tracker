@@ -57,7 +57,8 @@ export type PassStatus = "idle" | "locating" | "denied" | "error" | "ready";
 /**
  * Upcoming visible passes for the visitor's location. Asks for the location
  * only when `locate` is called, unless the visitor has already allowed it for
- * this site. The location is used for the request and is not stored.
+ * this site. The location is rounded to about a kilometre for the request
+ * (see `passesUrl`) and is not stored.
  *
  * `fixed` gives the location outright (a wall display is told where it is in
  * its address) and no location is asked for. `refreshMs` asks again that
@@ -109,7 +110,7 @@ export function useNextPasses(
     setState((prev) => ({ ...prev, status: "locating" }));
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        void load(pos.coords.latitude.toFixed(3), pos.coords.longitude.toFixed(3));
+        void load(String(pos.coords.latitude), String(pos.coords.longitude));
       },
       () => setState({ status: "denied", passes: [] }),
       { maximumAge: 10 * 60 * 1000, timeout: 15_000 }

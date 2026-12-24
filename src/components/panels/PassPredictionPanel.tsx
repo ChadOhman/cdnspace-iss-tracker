@@ -8,6 +8,7 @@ import { useTime } from "@/context/TimeContext";
 import {
   DEFAULT_MIN_ELEV,
   MIN_ELEV_OPTIONS,
+  passesUrl,
   readStoredMinElev,
   storeMinElev,
   type MinElev,
@@ -81,9 +82,8 @@ export default function PassPredictionPanel() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(
-          `/api/passes?lat=${lat}&lon=${lon}&minElev=${minElevDeg}`
-        );
+        // passesUrl rounds the place, so the exact position stays in this browser.
+        const res = await fetch(passesUrl(lat, lon, minElevDeg));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         setPasses(Array.isArray(data) ? data.slice(0, 3) : []);
