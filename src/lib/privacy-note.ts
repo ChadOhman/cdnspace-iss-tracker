@@ -14,7 +14,7 @@ import { ZONE_COOKIE } from "./time-zone";
 import { UNITS_COOKIE } from "./units-store";
 
 /** The day the page's statements were last checked, as YYYY-MM-DD. */
-export const PRIVACY_CHECKED_ON = "2026-12-22";
+export const PRIVACY_CHECKED_ON = "2026-12-24";
 
 /** Where Cloudflare describes what its analytics script does and does not do. */
 export const CLOUDFLARE_ANALYTICS_URL = "https://www.cloudflare.com/web-analytics/";

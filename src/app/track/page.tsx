@@ -7,6 +7,7 @@ import { useBuildCheck } from "@/hooks/useBuildCheck";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { PassPrediction } from "@/lib/types";
+import { passesUrl, readStoredMinElev } from "@/lib/pass-settings";
 import { TDRS_REGIONS } from "@/lib/tdrs";
 import { formatOrbitNumber } from "@/lib/orbit-number";
 import {
@@ -433,21 +434,17 @@ export default function TrackPage() {
 
   useEffect(() => {
     if (!observer) return;
-    const key = `${observer.lat.toFixed(4)},${observer.lon.toFixed(4)}`;
-    if (key === lastObsKeyRef.current) return;
-    lastObsKeyRef.current = key;
+    // Honour the user's global pass-predictor minimum elevation preference
+    // (set on the dashboard's Pass Predictions panel). passesUrl rounds the
+    // place, so the exact position stays in this browser, where the pointing
+    // maths uses it. A move too small to change the address asks for nothing.
+    const url = passesUrl(observer.lat, observer.lon, readStoredMinElev());
+    if (url === lastObsKeyRef.current) return;
+    lastObsKeyRef.current = url;
 
     setPassesLoading(true);
     setPassesError(null);
-    // Honour the user's global pass-predictor minimum elevation preference
-    // (set on the dashboard's Pass Predictions panel).
-    let minElev = 10;
-    try {
-      const stored = window.localStorage.getItem("passPredictor.minElev");
-      const parsed = stored ? parseInt(stored, 10) : NaN;
-      if ([5, 10, 20].includes(parsed)) minElev = parsed;
-    } catch { /* ignore */ }
-    fetch(`/api/passes?lat=${observer.lat}&lon=${observer.lon}&minElev=${minElev}`)
+    fetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<PassPrediction[]>;
