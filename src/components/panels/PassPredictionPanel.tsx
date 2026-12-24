@@ -65,6 +65,8 @@ export default function PassPredictionPanel() {
   const [minElev, setMinElev] = useState<MinElev>(DEFAULT_MIN_ELEV);
   const [notifyState, setNotifyState] = useState<NotifyState>("off");
   const notifiedRef = useRef<Set<number>>(new Set());
+  // Counts the requests made, so an answer that arrives after a newer request is dropped.
+  const requestRef = useRef(0);
 
   // Load saved minElev and notification preference on mount
   useEffect(() => {
@@ -79,6 +81,8 @@ export default function PassPredictionPanel() {
 
   const fetchPasses = useCallback(
     async (lat: number, lon: number, minElevDeg: number) => {
+      const request = ++requestRef.current;
+      const latest = () => request === requestRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -86,27 +90,23 @@ export default function PassPredictionPanel() {
         const res = await fetch(passesUrl(lat, lon, minElevDeg));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        setPasses(Array.isArray(data) ? data.slice(0, 3) : []);
+        if (latest()) setPasses(Array.isArray(data) ? data.slice(0, 3) : []);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to fetch passes");
+        if (latest()) setError(e instanceof Error ? e.message : "Failed to fetch passes");
       } finally {
-        setLoading(false);
+        if (latest()) setLoading(false);
       }
     },
     []
   );
 
-  const handleMinElevChange = useCallback(
-    (value: MinElev) => {
-      setMinElev(value);
-      // Saved for next time, and announced so other pass lists on the page follow.
-      storeMinElev(value);
-      if (coords) {
-        fetchPasses(coords.lat, coords.lon, value);
-      }
-    },
-    [coords, fetchPasses]
-  );
+  // The effect below is the one place that asks for passes. The handlers only
+  // change the place or the setting, so each change asks once.
+  const handleMinElevChange = useCallback((value: MinElev) => {
+    setMinElev(value);
+    // Saved for next time, and announced so other pass lists on the page follow.
+    storeMinElev(value);
+  }, []);
 
   const requestLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -116,16 +116,15 @@ export default function PassPredictionPanel() {
     setGeoState("requesting");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const c = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        setCoords(c);
+        // A new object each time, so "Change" lists the passes again even from the same place.
+        setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
         setGeoState("granted");
-        fetchPasses(c.lat, c.lon, minElev);
       },
       () => {
         setGeoState("denied");
       }
     );
-  }, [fetchPasses, minElev]);
+  }, []);
 
   useEffect(() => {
     if (coords) {
