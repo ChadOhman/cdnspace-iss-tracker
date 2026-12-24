@@ -8,6 +8,15 @@ import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { PassPrediction } from "@/lib/types";
 import { passesUrl, readStoredMinElev } from "@/lib/pass-settings";
+import {
+  COVER_FROM,
+  COVER_TO,
+  WORLD_OFFSETS,
+  WorldFollower,
+  copiesOfPoint,
+  copyNearest,
+  minZoomForWidth,
+} from "@/lib/map-wrap";
 import { TDRS_REGIONS } from "@/lib/tdrs";
 import { formatOrbitNumber } from "@/lib/orbit-number";
 import {
@@ -182,7 +191,9 @@ function buildNightPolygonAtElevation(
   const STEP = 2;
   const elevRad = (elevDeg * Math.PI) / 180;
   const terminatorPoints: [number, number][] = [];
-  for (let lon = -180; lon <= 180; lon += STEP) {
+  // The shading runs across every copy of the world drawn, so it does not
+  // stop at the date line. The curve repeats every 360 degrees.
+  for (let lon = COVER_FROM; lon <= COVER_TO; lon += STEP) {
     terminatorPoints.push([
       terminatorLatAtLonAtElevation(lon, subSolar, elevRad),
       lon,
@@ -191,12 +202,12 @@ function buildNightPolygonAtElevation(
   const southPoleInShadow = subSolar.lat > 0;
   if (southPoleInShadow) {
     points.push(...terminatorPoints);
-    points.push([-90, 180]);
-    points.push([-90, -180]);
+    points.push([-90, COVER_TO]);
+    points.push([-90, COVER_FROM]);
   } else {
     points.push(...terminatorPoints);
-    points.push([90, 180]);
-    points.push([90, -180]);
+    points.push([90, COVER_TO]);
+    points.push([90, COVER_FROM]);
   }
   return points;
 }
@@ -647,6 +658,8 @@ export default function TrackPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sunMarkerRef = useRef<any>(null);
   const terminatorIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Keeps everything drawn on the copies of the world around the view.
+  const wrapRef = useRef<WorldFollower | null>(null);
   const pathHistoryRef = useRef<[number, number][]>([]);
   const initialCenteredRef = useRef(false);
 
@@ -660,13 +673,21 @@ export default function TrackPage() {
       // @ts-expect-error Leaflet attaches _leaflet_id
       if (mapRef.current._leaflet_id) return;
 
+      // The imagery repeats sideways, so everything drawn on it is drawn on
+      // the copies of the world around the view, and follows the view from
+      // one copy to the next (see map-wrap). The zoom is limited so that
+      // those copies are always enough.
+      const minZoom = minZoomForWidth(mapRef.current.clientWidth);
       const map = L.map(mapRef.current, {
         center: [0, 0],
-        zoom: 1,
+        zoom: Math.max(1, minZoom),
+        minZoom,
         zoomControl: true,
         attributionControl: true,
         scrollWheelZoom: true,
       });
+      map.on("resize", () => map.setMinZoom(minZoomForWidth(map.getSize().x)));
+      const wrap = new WorldFollower(map);
 
       // Satellite imagery basemap
       L.tileLayer(
@@ -684,17 +705,16 @@ export default function TrackPage() {
 
       // Stacked twilight overlays — fuzzy terminator using multiple elevation bands
       const subSolar = getSubSolarPoint(new Date());
-      const twilightPolygons = TWILIGHT_BANDS.map((band) => {
-        const pts = buildNightPolygonAtElevation(subSolar, band.elevDeg);
-        return L.polygon(pts as [number, number][], {
+      const twilightPolygons = TWILIGHT_BANDS.map((band) =>
+        L.polygon([], {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           color: "none" as any,
           stroke: false,
           fillColor: "#000",
           fillOpacity: band.opacity,
           interactive: false,
-        }).addTo(map);
-      });
+        }).addTo(map)
+      );
       twilightPolygonRefs.current = twilightPolygons;
 
       // Sun marker
@@ -704,20 +724,26 @@ export default function TrackPage() {
         iconSize: [22, 22],
         iconAnchor: [11, 11],
       });
-      const sunMarker = L.marker([subSolar.lat, subSolar.lon], {
-        icon: sunIcon,
-        interactive: false,
-      }).addTo(map);
+      // One sun on each copy of the world.
+      const sunMarkers = WORLD_OFFSETS.map((offset) =>
+        L.marker([0, offset], { icon: sunIcon, interactive: false }).addTo(map)
+      );
+
+      const drawDayAndNight = (ss: { lat: number; lon: number }) => {
+        TWILIGHT_BANDS.forEach((band, i) => {
+          const polygon = twilightPolygons[i];
+          wrap.place(polygon, buildNightPolygonAtElevation(ss, band.elevDeg), (pts) => polygon.setLatLngs(pts));
+        });
+        wrap.place(sunMarkers, copiesOfPoint(ss.lat, ss.lon), (at) =>
+          sunMarkers.forEach((marker, i) => marker.setLatLng(at[i]))
+        );
+      };
+      drawDayAndNight(subSolar);
 
       // Update terminator every 60 seconds
       const terminatorInterval = setInterval(() => {
         if (!mapInstanceRef.current) return;
-        const ss = getSubSolarPoint(new Date());
-        TWILIGHT_BANDS.forEach((band, i) => {
-          const pts = buildNightPolygonAtElevation(ss, band.elevDeg);
-          twilightPolygonRefs.current[i]?.setLatLngs(pts as [number, number][]);
-        });
-        sunMarkerRef.current?.setLatLng([ss.lat, ss.lon]);
+        drawDayAndNight(getSubSolarPoint(new Date()));
       }, 60_000);
       terminatorIntervalRef.current = terminatorInterval;
 
@@ -735,9 +761,21 @@ export default function TrackPage() {
         iconAnchor: [9, 9],
         popupAnchor: [0, -14],
       });
-      const marker = L.marker([0, 0], { icon: issIcon }).addTo(map);
-      const popup = L.popup({ closeButton: true, className: "iss-popup" });
-      marker.bindPopup(popup);
+      // One station marker on each copy of the world, and one popup between
+      // them, opened on whichever copy is pressed. Its offset is what a popup
+      // bound to the marker would get from the icon's anchor.
+      const popup = L.popup({ closeButton: true, className: "iss-popup", offset: [0, -7] });
+      const markers = WORLD_OFFSETS.map((offset) => {
+        const marker = L.marker([0, offset], { icon: issIcon }).addTo(map);
+        const open = () => {
+          popup.setLatLng(marker.getLatLng()).openOn(map);
+        };
+        marker.on("click", open);
+        marker.on("keypress", (e) => {
+          if (e.originalEvent.key === "Enter") open();
+        });
+        return marker;
+      });
 
       // Past ground track polyline (solid yellow)
       const polyline = L.polyline([], {
@@ -752,23 +790,30 @@ export default function TrackPage() {
       // TDRS region footprints
       const tdrsGroup = L.layerGroup().addTo(map);
       TDRS_REGIONS.forEach((region) => {
-        const circle = L.circle([0, region.lon], {
-          radius: 2_500_000,
-          color: "#00e5ff", weight: 1, opacity: 0.2,
-          fillColor: "#00e5ff", fillOpacity: 0.05,
-        }).addTo(tdrsGroup);
-        circle.bindTooltip(region.label, {
-          permanent: true, direction: "center", className: "tdrs-label",
+        const circles = WORLD_OFFSETS.map((offset) => {
+          const circle = L.circle([0, region.lon + offset], {
+            radius: 2_500_000,
+            color: "#00e5ff", weight: 1, opacity: 0.2,
+            fillColor: "#00e5ff", fillOpacity: 0.05,
+          }).addTo(tdrsGroup);
+          circle.bindTooltip(region.label, {
+            permanent: true, direction: "center", className: "tdrs-label",
+          });
+          return circle;
         });
+        wrap.place(circles, copiesOfPoint(0, region.lon), (at) =>
+          circles.forEach((circle, i) => circle.setLatLng(at[i]))
+        );
       });
 
       mapInstanceRef.current = map;
-      markerRef.current = marker;
+      wrapRef.current = wrap;
+      markerRef.current = markers;
       polylineRef.current = polyline;
       futurePolylineRef.current = futurePolyline;
       tdrsLayerRef.current = tdrsGroup;
       popupRef.current = popup;
-      sunMarkerRef.current = sunMarker;
+      sunMarkerRef.current = sunMarkers;
     });
 
     return () => { cancelled = true; };
@@ -784,6 +829,7 @@ export default function TrackPage() {
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
+        wrapRef.current = null;
         markerRef.current = null;
         polylineRef.current = null;
         futurePolylineRef.current = null;
@@ -799,10 +845,15 @@ export default function TrackPage() {
 
   // ── Update ISS marker + track ──────────────────────────────────────────────
   useEffect(() => {
-    if (!orbital || !markerRef.current || !mapInstanceRef.current) return;
+    if (!orbital || !markerRef.current || !mapInstanceRef.current || !wrapRef.current) return;
+    const wrap = wrapRef.current;
 
     const latlng: [number, number] = [orbital.lat, orbital.lon];
-    markerRef.current.setLatLng(latlng);
+    const markers = markerRef.current;
+    wrap.place(markers, copiesOfPoint(orbital.lat, orbital.lon), (at) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      markers.forEach((m: any, i: number) => m.setLatLng(at[i]))
+    );
 
     if (popupRef.current) {
       const alt = distConv(orbital.altitude);
@@ -819,29 +870,35 @@ export default function TrackPage() {
           <div><span style="color:#94adc4">SUN</span> ${orbital.isInSunlight ? "☀ Sunlight" : "🌑 Shadow"}</div>
         </div>
       `);
+      // An open popup moves with the copy of the station it was opened on.
+      // If that copy is no longer in view, it moves to the one nearest the
+      // middle of the view.
+      if (popupRef.current.isOpen()) {
+        const map = mapInstanceRef.current;
+        let lon = copyNearest(orbital.lon, popupRef.current.getLatLng().lng);
+        if (!map.getBounds().contains([orbital.lat, lon])) lon = copyNearest(orbital.lon, map.getCenter().lng);
+        popupRef.current.setLatLng([orbital.lat, lon]);
+      }
     }
 
     if (!initialCenteredRef.current) {
-      mapInstanceRef.current.setView(latlng, 2);
+      mapInstanceRef.current.setView(latlng, Math.max(2, mapInstanceRef.current.getMinZoom()));
       initialCenteredRef.current = true;
     }
 
+    // Each track is drawn as unbroken lines across the view, on whichever
+    // copies of the world it shows, so it carries on across the date line
+    // instead of stopping there.
     const history = pathHistoryRef.current;
     history.push(latlng);
     if (history.length > MAX_PATH_POINTS) history.splice(0, history.length - MAX_PATH_POINTS);
-    if (polylineRef.current) polylineRef.current.setLatLngs(history);
+    const past = polylineRef.current;
+    if (past) wrap.placePath(past, history, (lines) => past.setLatLngs(lines));
 
-    if (futurePolylineRef.current) {
+    const future = futurePolylineRef.current;
+    if (future) {
       const futurePoints = computeFutureTrack(orbital.lat, orbital.lon, FUTURE_STEPS, FUTURE_STEP_SEC, pathHistoryRef.current);
-      // Split at antimeridian to prevent wrap-around lines
-      const segments: [number, number][][] = [[]];
-      for (let i = 0; i < futurePoints.length; i++) {
-        if (i > 0 && Math.abs(futurePoints[i][1] - futurePoints[i - 1][1]) > 180) {
-          segments.push([]);
-        }
-        segments[segments.length - 1].push(futurePoints[i]);
-      }
-      futurePolylineRef.current.setLatLngs(segments);
+      wrap.placePath(future, futurePoints, (lines) => future.setLatLngs(lines));
     }
   }, [orbital, distConv, speedConv]);
 
@@ -849,9 +906,20 @@ export default function TrackPage() {
   useEffect(() => {
     if (!mapInstanceRef.current) return;
     import("leaflet").then((L) => {
+      const wrap = wrapRef.current;
+      if (!mapInstanceRef.current || !wrap) return;
       if (!observer) {
-        if (obsMarkerRef.current) { obsMarkerRef.current.remove(); obsMarkerRef.current = null; }
-        if (obsLineRef.current) { obsLineRef.current.remove(); obsLineRef.current = null; }
+        if (obsMarkerRef.current) {
+          wrap.forget(obsMarkerRef.current);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          obsMarkerRef.current.forEach((m: any) => m.remove());
+          obsMarkerRef.current = null;
+        }
+        if (obsLineRef.current) {
+          wrap.forget(obsLineRef.current);
+          obsLineRef.current.remove();
+          obsLineRef.current = null;
+        }
         return;
       }
 
@@ -869,22 +937,29 @@ export default function TrackPage() {
           iconSize: [12, 12],
           iconAnchor: [6, 6],
         });
-        obsMarkerRef.current = L.marker(obsLatLng, { icon: obsIcon }).addTo(mapInstanceRef.current);
-        obsMarkerRef.current.bindTooltip("Observer", { className: "tdrs-label", direction: "top" });
-      } else {
-        obsMarkerRef.current.setLatLng(obsLatLng);
+        // One observer on each copy of the world.
+        obsMarkerRef.current = WORLD_OFFSETS.map((offset) => {
+          const marker = L.marker([observer.lat, observer.lon + offset], { icon: obsIcon }).addTo(mapInstanceRef.current);
+          marker.bindTooltip("Observer", { className: "tdrs-label", direction: "top" });
+          return marker;
+        });
       }
+      const obsMarkers = obsMarkerRef.current;
+      wrap.place(obsMarkers, copiesOfPoint(observer.lat, observer.lon), (at) =>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        obsMarkers.forEach((m: any, i: number) => m.setLatLng(at[i]))
+      );
 
-      // Line from observer to ISS sub-point
+      // Line from observer to ISS sub-point, the short way round, on each copy.
       if (orbital) {
         const issLatLng: [number, number] = [orbital.lat, orbital.lon];
         if (!obsLineRef.current) {
-          obsLineRef.current = L.polyline([obsLatLng, issLatLng], {
+          obsLineRef.current = L.polyline([], {
             color: "#ffffff", weight: 1, opacity: 0.4, dashArray: "4 4",
           }).addTo(mapInstanceRef.current);
-        } else {
-          obsLineRef.current.setLatLngs([obsLatLng, issLatLng]);
         }
+        const obsLine = obsLineRef.current;
+        wrap.placePath(obsLine, [obsLatLng, issLatLng], (lines) => obsLine.setLatLngs(lines));
       }
     });
   }, [observer, orbital]);

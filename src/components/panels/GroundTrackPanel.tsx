@@ -7,6 +7,14 @@ import type { OrbitalState } from "@/lib/types";
 import { useLocale } from "@/context/LocaleContext";
 import { useTime } from "@/context/TimeContext";
 import { appendTrailPoint, type TrailPoint } from "@/lib/ground-trail";
+import {
+  COVER_FROM,
+  COVER_TO,
+  WORLD_OFFSETS,
+  WorldFollower,
+  copiesOfPoint,
+  minZoomForWidth,
+} from "@/lib/map-wrap";
 
 // ── Sub-solar point & terminator helpers ──────────────────────────────────────
 
@@ -134,7 +142,9 @@ function buildNightPolygonAtElevation(
   const elevRad = (elevDeg * Math.PI) / 180;
 
   const terminatorPoints: [number, number][] = [];
-  for (let lon = -180; lon <= 180; lon += STEP) {
+  // The shading runs across every copy of the world drawn, so it does not
+  // stop at the date line. The curve repeats every 360 degrees.
+  for (let lon = COVER_FROM; lon <= COVER_TO; lon += STEP) {
     const lat = terminatorLatAtLonAtElevation(lon, subSolar, elevRad);
     terminatorPoints.push([lat, lon]);
   }
@@ -145,12 +155,12 @@ function buildNightPolygonAtElevation(
 
   if (southPoleInShadow) {
     points.push(...terminatorPoints);
-    points.push([-90, 180]);
-    points.push([-90, -180]);
+    points.push([-90, COVER_TO]);
+    points.push([-90, COVER_FROM]);
   } else {
     points.push(...terminatorPoints);
-    points.push([90, 180]);
-    points.push([90, -180]);
+    points.push([90, COVER_TO]);
+    points.push([90, COVER_FROM]);
   }
 
   return points;
@@ -208,6 +218,8 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
   const terminatorIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Redraws the shading and the sun for a given time; set once the map exists.
   const drawTerminatorRef = useRef<((date: Date) => void) | null>(null);
+  // Keeps everything drawn on the copies of the world around the view.
+  const wrapRef = useRef<WorldFollower | null>(null);
   const terminatorDrawnForRef = useRef(0);
   const pathHistoryRef = useRef<TrailPoint[]>([]);
   const initialCenteredRef = useRef(false);
@@ -282,10 +294,15 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
 
       const isBare = bareRef.current;
       const fitZoom = worldFitZoom(mapRef.current.clientWidth);
+      // The imagery repeats sideways, so everything drawn on it is drawn on
+      // the copies of the world around the view, and follows the view from
+      // one copy to the next (see map-wrap). The zoom is limited so those
+      // copies are always enough; the frameless map's own limit is stricter.
+      const widthMinZoom = minZoomForWidth(mapRef.current.clientWidth);
       const map = L.map(mapRef.current, {
         center: isBare ? [0, 0] : [20, 0],
-        zoom: isBare ? fitZoom : 1,
-        minZoom: isBare ? fitZoom : 0,
+        zoom: isBare ? fitZoom : Math.max(1, widthMinZoom),
+        minZoom: isBare ? fitZoom : widthMinZoom,
         // Fractional zoom lets the world fit the card's width exactly.
         zoomSnap: isBare ? 0 : 1,
         zoomControl: true,
@@ -306,7 +323,10 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
           if (atFit || map.getZoom() < next) map.setView([0, 0], next, { animate: false });
           fitted = next;
         });
+      } else {
+        map.on("resize", () => map.setMinZoom(minZoomForWidth(map.getSize().x)));
       }
+      const wrap = new WorldFollower(map);
 
       // Satellite imagery basemap
       L.tileLayer(
@@ -324,20 +344,16 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
 
       // Stacked twilight overlays — create a polygon per band for a gradient
       // from ground sunset (light dusk) to astronomical night (full dark).
-      const startTime = getCurrentTime();
-      const subSolar = getSubSolarPoint(startTime);
-      terminatorDrawnForRef.current = startTime.getTime();
-      const twilightPolygons = TWILIGHT_BANDS.map((band) => {
-        const pts = buildNightPolygonAtElevation(subSolar, band.elevDeg);
-        return L.polygon(pts as [number, number][], {
+      const twilightPolygons = TWILIGHT_BANDS.map((band) =>
+        L.polygon([], {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           color: "none" as any,
           stroke: false,
           fillColor: "#000",
           fillOpacity: band.opacity,
           interactive: false,
-        }).addTo(map);
-      });
+        }).addTo(map)
+      );
       twilightPolygonRefs.current = twilightPolygons;
 
       // Sun marker
@@ -347,21 +363,24 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
         iconSize: [20, 20],
         iconAnchor: [10, 10],
       });
-      const sunMarker = L.marker([subSolar.lat, subSolar.lon], {
-        icon: sunIcon,
-        interactive: false,
-      }).addTo(map);
+      // One sun on each copy of the world.
+      const sunMarkers = WORLD_OFFSETS.map((offset) =>
+        L.marker([0, offset], { icon: sunIcon, interactive: false }).addTo(map)
+      );
 
-      drawTerminatorRef.current = (date: Date) => {
+      const drawTerminator = (date: Date) => {
         if (!mapInstanceRef.current) return;
         const ss = getSubSolarPoint(date);
         TWILIGHT_BANDS.forEach((band, i) => {
-          const pts = buildNightPolygonAtElevation(ss, band.elevDeg);
-          twilightPolygonRefs.current[i]?.setLatLngs(pts as [number, number][]);
+          const polygon = twilightPolygons[i];
+          wrap.place(polygon, buildNightPolygonAtElevation(ss, band.elevDeg), (pts) => polygon.setLatLngs(pts));
         });
-        sunMarkerRef.current?.setLatLng([ss.lat, ss.lon]);
+        wrap.place(sunMarkers, copiesOfPoint(ss.lat, ss.lon), (at) =>
+          sunMarkers.forEach((marker, i) => marker.setLatLng(at[i]))
+        );
         terminatorDrawnForRef.current = date.getTime();
       };
+      drawTerminatorRef.current = drawTerminator;
 
       // Update terminator every 60 seconds. (During replay the position
       // updates below also redraw it, as the replay clock can run fast.)
@@ -398,13 +417,16 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
         iconAnchor: [9, 9],
       });
 
-      const marker = L.marker([0, 0], { icon: issIcon }).addTo(map);
+      // One station marker on each copy of the world.
+      const markers = WORLD_OFFSETS.map((offset) => L.marker([0, offset], { icon: issIcon }).addTo(map));
 
       mapInstanceRef.current = map;
-      markerRef.current = marker;
+      wrapRef.current = wrap;
+      drawTerminator(getCurrentTime());
+      markerRef.current = markers;
       pastPolylineRef.current = pastPolyline;
       futurePolylineRef.current = futurePolyline;
-      sunMarkerRef.current = sunMarker;
+      sunMarkerRef.current = sunMarkers;
       initialCenteredRef.current = false;
       pathHistoryRef.current = [];
     });
@@ -424,6 +446,7 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
+        wrapRef.current = null;
         markerRef.current = null;
         pastPolylineRef.current = null;
         futurePolylineRef.current = null;
@@ -436,15 +459,22 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
 
   // Update marker, past track, and future track on each orbital update
   useEffect(() => {
-    if (!orbital || !markerRef.current || !mapInstanceRef.current) return;
+    if (!orbital || !markerRef.current || !mapInstanceRef.current || !wrapRef.current) return;
+    const wrap = wrapRef.current;
 
     const latlng: [number, number] = [orbital.lat, orbital.lon];
-    markerRef.current.setLatLng(latlng);
+    const markers = markerRef.current;
+    wrap.place(markers, copiesOfPoint(orbital.lat, orbital.lon), (at) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      markers.forEach((m: any, i: number) => m.setLatLng(at[i]))
+    );
 
     // Center map only on first fix
     if (!initialCenteredRef.current) {
       // The frameless map is already fitted to its width.
-      if (!bareRef.current) mapInstanceRef.current.setView([20, 0], 1);
+      if (!bareRef.current) {
+        mapInstanceRef.current.setView([20, 0], Math.max(1, mapInstanceRef.current.getMinZoom()));
+      }
       initialCenteredRef.current = true;
     }
 
@@ -459,17 +489,17 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
     const path = trailRef?.current ?? pathHistoryRef.current;
     appendTrailPoint(path, latlng);
 
-    // Update past polyline — split at antimeridian crossings to avoid wrapping lines
-    if (pastPolylineRef.current) {
-      const segments = splitAtAntimeridian(path);
-      pastPolylineRef.current.setLatLngs(segments);
-    }
+    // Each track is drawn as unbroken lines across the view, on whichever
+    // copies of the world it shows, so it carries on across the date line
+    // instead of stopping there.
+    const past = pastPolylineRef.current;
+    if (past) wrap.placePath(past, path, (lines) => past.setLatLngs(lines));
 
     // Update future polyline
-    if (futurePolylineRef.current) {
+    const ahead = futurePolylineRef.current;
+    if (ahead) {
       const future = computeFutureTrack(orbital.lat, orbital.lon);
-      const segments = splitAtAntimeridian(future);
-      futurePolylineRef.current.setLatLngs(segments);
+      wrap.placePath(ahead, future, (lines) => ahead.setLatLngs(lines));
     }
   }, [orbital, computeFutureTrack, getCurrentTime, trailRef]);
 
@@ -516,29 +546,4 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
       />
     </PanelFrame>
   );
-}
-
-/**
- * Split a path into segments at antimeridian crossings (|Δlon| > 180)
- * to prevent Leaflet from drawing lines across the whole map.
- */
-function splitAtAntimeridian(
-  path: [number, number][]
-): [number, number][][] {
-  if (path.length < 2) return [path];
-  const segments: [number, number][][] = [];
-  let current: [number, number][] = [path[0]];
-
-  for (let i = 1; i < path.length; i++) {
-    const prevLon = path[i - 1][1];
-    const curLon = path[i][1];
-    if (Math.abs(curLon - prevLon) > 180) {
-      // Antimeridian crossing — start a new segment
-      segments.push(current);
-      current = [];
-    }
-    current.push(path[i]);
-  }
-  if (current.length > 0) segments.push(current);
-  return segments;
 }
