@@ -5,6 +5,7 @@
 
 import mysql, { Pool, RowDataPacket } from "mysql2/promise";
 import { eventAsOf, secondsToSunlightChange } from "@/lib/replay-view";
+import { HISTORY_METRICS } from "@/lib/history-metrics";
 import type {
   OrbitalState,
   SolarActivity,
@@ -563,19 +564,7 @@ export async function deleteDockingOverride(vehicleName: string): Promise<boolea
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
-const METRIC_COLUMN_ALLOWLIST = new Set([
-  "altitude",
-  "velocity",
-  "speed_kmh",
-  "latitude",
-  "longitude",
-  "inclination",
-  "beta_angle",
-  "iss_mass_kg",
-  "momentum_percent",
-  "gnc_delta_r_km",
-  "gnc_delta_v_ms",
-]);
+const METRIC_COLUMN_ALLOWLIST = new Set<string>(HISTORY_METRICS);
 
 export async function getMetricHistory(
   column: string,
