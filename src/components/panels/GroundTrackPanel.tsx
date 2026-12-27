@@ -180,7 +180,19 @@ interface GroundTrackPanelProps {
    * positions while no map is shown, and two maps can draw the same trail.
    */
   trailRef?: RefObject<TrailPoint[]>;
+  /**
+   * True while nobody is using the page (the wall display says so). A
+   * frameless map then goes back to one world centred across its width, so a
+   * map someone dragged or zoomed does not stay that way.
+   */
+  resting?: boolean;
 }
+
+/**
+ * The size of one unit of what is drawn on the map: one pixel, unless the
+ * page sets `--map-mark` (the wall display does, to scale with its screen).
+ */
+const MARK = "var(--map-mark,1px)";
 
 /** Zoom level at which one copy of the world spans `widthPx` (256 px at zoom 0). */
 function worldFitZoom(widthPx: number): number {
@@ -196,7 +208,7 @@ const EARTH_ROTATION_DEG_PER_SEC = 360 / 86400;
 const FUTURE_STEPS = 180; // 180 steps × 30s = 90 minutes
 const FUTURE_STEP_SEC = 30;
 
-export default function GroundTrackPanel({ orbital, bare = false, trailRef }: GroundTrackPanelProps) {
+export default function GroundTrackPanel({ orbital, bare = false, trailRef, resting = false }: GroundTrackPanelProps) {
   const { t } = useLocale();
   // The dashboard clock: the replay time during replay, so the day and night
   // shading and the sun are drawn for the moment being shown.
@@ -356,12 +368,17 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
       );
       twilightPolygonRefs.current = twilightPolygons;
 
-      // Sun marker
+      // Sun marker. The icon has no size of its own: what is drawn is centred
+      // on the point and sized in map units, so it can scale.
       const sunIcon = L.divIcon({
         className: "",
-        html: `<div style="font-size:16px;line-height:1;text-shadow:0 0 6px rgba(255,220,0,0.9);">☀️</div>`,
-        iconSize: [20, 20],
-        iconAnchor: [10, 10],
+        html: `<div style="
+          position:absolute;left:0;top:0;transform:translate(-50%,-50%);
+          font-size:calc(16 * ${MARK});line-height:1;
+          text-shadow:0 0 calc(6 * ${MARK}) rgba(255,220,0,0.9);
+        ">☀️</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
       });
       // One sun on each copy of the world.
       const sunMarkers = WORLD_OFFSETS.map((offset) =>
@@ -389,11 +406,13 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
       }, 60_000);
       terminatorIntervalRef.current = terminatorInterval;
 
-      // Past ground track polyline (solid yellow)
+      // Past ground track polyline (solid yellow). The class names let a
+      // page's stylesheet scale the line widths (the wall display does).
       const pastPolyline = L.polyline([], {
         color: "#ffd600",
         weight: 3,
         opacity: 0.9,
+        className: "gt-past",
       }).addTo(map);
 
       // Future predicted track (dashed yellow)
@@ -402,19 +421,22 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
         weight: 2,
         opacity: 0.5,
         dashArray: "8 6",
+        className: "gt-ahead",
       }).addTo(map);
 
-      // ISS marker (18px with glow)
+      // ISS marker (18 map units across, with glow), centred on the point.
       const issIcon = L.divIcon({
         className: "",
         html: `<div style="
-          width:18px;height:18px;border-radius:50%;
+          position:absolute;left:0;top:0;transform:translate(-50%,-50%);
+          box-sizing:border-box;
+          width:calc(18 * ${MARK});height:calc(18 * ${MARK});border-radius:50%;
           background:var(--color-accent-red,#ff3d3d);
-          box-shadow:0 0 12px 5px rgba(255,61,61,0.7);
-          border:2px solid #fff;
+          box-shadow:0 0 calc(12 * ${MARK}) calc(5 * ${MARK}) rgba(255,61,61,0.7);
+          border:calc(2 * ${MARK}) solid #fff;
         "></div>`,
-        iconSize: [18, 18],
-        iconAnchor: [9, 9],
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
       });
 
       // One station marker on each copy of the world.
@@ -456,6 +478,16 @@ export default function GroundTrackPanel({ orbital, bare = false, trailRef }: Gr
       }
     };
   }, []);
+
+  // Back to the fitted view once the page has been left alone.
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!resting || !bareRef.current || !map) return;
+    const fit = map.getMinZoom();
+    const centre = map.getCenter();
+    const home = Math.abs(centre.lat) < 1e-6 && Math.abs(centre.lng) < 1e-6 && Math.abs(map.getZoom() - fit) < 0.01;
+    if (!home) map.setView([0, 0], fit, { animate: false });
+  }, [resting]);
 
   // Update marker, past track, and future track on each orbital update
   useEffect(() => {

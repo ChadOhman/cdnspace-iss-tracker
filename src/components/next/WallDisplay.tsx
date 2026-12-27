@@ -49,6 +49,8 @@ const SCENE_LABEL: Record<DisplayScene, string> = {
 const PASS_REFRESH_MS = 3 * 60 * 60 * 1000;
 /** Hide the pointer and the controls this long after the last movement. */
 const IDLE_AFTER_MS = 4000;
+/** Left alone this long, a map someone moved goes back to showing the whole world. */
+const MAP_HOME_AFTER_MS = 30_000;
 /** A list longer than this switches to one line per entry so it still fits. */
 const ROOMY_CREW_ROWS = 7;
 const ROOMY_VEHICLE_ROWS = 6;
@@ -89,15 +91,15 @@ function useScreenAwake() {
   }, []);
 }
 
-/** True once the pointer and keyboard have been still for a few seconds. */
-function useIdle(): boolean {
+/** True once the pointer and keyboard have been still for `afterMs`. */
+function useIdle(afterMs: number): boolean {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
-    let timer = setTimeout(() => setIdle(true), IDLE_AFTER_MS);
+    let timer = setTimeout(() => setIdle(true), afterMs);
     const wake = () => {
       setIdle(false);
       clearTimeout(timer);
-      timer = setTimeout(() => setIdle(true), IDLE_AFTER_MS);
+      timer = setTimeout(() => setIdle(true), afterMs);
     };
     window.addEventListener("pointermove", wake);
     window.addEventListener("pointerdown", wake);
@@ -108,7 +110,7 @@ function useIdle(): boolean {
       window.removeEventListener("pointerdown", wake);
       window.removeEventListener("keydown", wake);
     };
-  }, []);
+  }, [afterMs]);
   return idle;
 }
 
@@ -122,7 +124,9 @@ export function WallDisplay() {
   // Pick up a new deploy without anyone touching the screen.
   useBuildCheck([]);
   useScreenAwake();
-  const idle = useIdle();
+  const idle = useIdle(IDLE_AFTER_MS);
+  // A map someone dragged or zoomed goes back to the whole world once they have left.
+  const unattended = useIdle(MAP_HOME_AFTER_MS);
 
   const { t, locale, setPageLocale } = useLocale();
   const { mode, setMode, formatTime, clockFormat, setClockFormat, setPageClockFormat, clockLabel } = useTime();
@@ -302,7 +306,7 @@ export function WallDisplay() {
 
         <div className="nxd-body">
           <div className="nxd-map">
-            <GroundTrackPanel orbital={orbital} bare />
+            <GroundTrackPanel orbital={orbital} bare resting={unattended} />
             <p className="nxd-legend">
               <span>
                 <span className="nxd-key-dot" />
@@ -353,17 +357,17 @@ export function WallDisplay() {
                     </span>
                     {orbital.isInSunlight && orbital.sunsetIn !== null && (
                       <span className="nxd-line">
-                        {t("next.sunsetIn")} <b className="nx-num">{formatDuration(orbital.sunsetIn)}</b>
+                        {t("next.sunsetIn")} <b className="nx-num">{formatDuration(orbital.sunsetIn, locale)}</b>
                       </span>
                     )}
                     {!orbital.isInSunlight && orbital.sunriseIn !== null && (
                       <span className="nxd-line">
-                        {t("next.sunriseIn")} <b className="nx-num">{formatDuration(orbital.sunriseIn)}</b>
+                        {t("next.sunriseIn")} <b className="nx-num">{formatDuration(orbital.sunriseIn, locale)}</b>
                       </span>
                     )}
                   </div>
                   <p className="nxd-line">
-                    {t("display.lap")} <b className="nx-num">{formatPeriod(orbital.period)}</b>
+                    {t("display.lap")} <b className="nx-num">{formatPeriod(orbital.period, locale)}</b>
                     <br />
                     {t("next.orbitNumber")} <b className="nx-num">#{formatOrbitNumber(orbital.revolutionNumber)}</b>
                   </p>
@@ -497,7 +501,7 @@ export function WallDisplay() {
                           {nextPass.riseTime > now && (
                             <>
                               {t("next.passIn")}{" "}
-                              <b className="nx-num">{formatDuration((nextPass.riseTime - now) / 1000)}</b> ·{" "}
+                              <b className="nx-num">{formatDuration((nextPass.riseTime - now) / 1000, locale)}</b> ·{" "}
                             </>
                           )}
                           {t(`passes.${nextPass.quality}`)}, {t(`display.rise${compassPoint(nextPass.riseAzimuth)}`)},{" "}
@@ -560,7 +564,7 @@ export function WallDisplay() {
                 <span className="nxd-muted nxd-nowrap">{t("display.next")}</span>
                 <b className="nxd-event-title">{eventNext.title}</b>
                 <span className="nxd-muted nxd-nowrap">
-                  {t("next.passIn")} {formatDuration((eventNext.scheduledStart - now) / 1000)}
+                  {t("next.passIn")} {formatDuration((eventNext.scheduledStart - now) / 1000, locale)}
                 </span>
               </>
             ) : null}

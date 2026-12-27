@@ -2,6 +2,8 @@
  * Plain-language formatting helpers for the redesigned dashboard.
  */
 
+import type { Locale } from "./i18n";
+
 /** "51.1° S, 81.0° E" */
 export function formatCoords(lat: number, lon: number): string {
   const ns = lat >= 0 ? "N" : "S";
@@ -10,27 +12,42 @@ export function formatCoords(lat: number, lon: number): string {
 }
 
 /**
- * A countdown in the two most useful units: "43 s", "7 m 43 s", "5 h 04 m",
- * "2 d 3 h", "40 d". Negative or non-finite input reads as "0 s".
+ * How each language abbreviates the units of time. French writes "j" for
+ * days and "min" for minutes ("m" is the metre there).
  */
-export function formatDuration(totalSeconds: number): string {
-  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return "0 s";
+const TIME_UNITS: Record<Locale, { d: string; h: string; m: string; s: string }> = {
+  en: { d: "d", h: "h", m: "m", s: "s" },
+  fr: { d: "j", h: "h", m: "min", s: "s" },
+};
+
+/**
+ * A countdown in the two most useful units: "43 s", "7 m 43 s", "5 h 04 m",
+ * "2 d 3 h", "40 d" (in French "7 min 43 s", "5 h 04 min", "2 j 3 h", "40 j").
+ * Negative or non-finite input reads as "0 s".
+ */
+export function formatDuration(totalSeconds: number, locale: Locale = "en"): string {
+  const u = TIME_UNITS[locale];
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return `0 ${u.s}`;
   const s = Math.floor(totalSeconds);
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, "0")} s`;
+  if (s < 60) return `${s} ${u.s}`;
+  if (s < 3600) return `${Math.floor(s / 60)} ${u.m} ${String(s % 60).padStart(2, "0")} ${u.s}`;
   if (s < 86_400) {
-    return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} m`;
+    return `${Math.floor(s / 3600)} ${u.h} ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} ${u.m}`;
   }
   const days = Math.floor(s / 86_400);
-  if (days < 3) return `${days} d ${Math.floor((s % 86_400) / 3600)} h`;
-  return `${days} d`;
+  if (days < 3) return `${days} ${u.d} ${Math.floor((s % 86_400) / 3600)} ${u.h}`;
+  return `${days} ${u.d}`;
 }
 
-/** Orbital period given in minutes, as "92 m 54 s" (never rolled up into hours). */
-export function formatPeriod(minutes: number): string {
+/**
+ * Orbital period given in minutes, as "92 m 54 s" (never rolled up into
+ * hours); in French "92 min 54 s".
+ */
+export function formatPeriod(minutes: number, locale: Locale = "en"): string {
   if (!Number.isFinite(minutes) || minutes <= 0) return "—";
+  const u = TIME_UNITS[locale];
   const total = Math.round(minutes * 60);
-  return `${Math.floor(total / 60)} m ${String(total % 60).padStart(2, "0")} s`;
+  return `${Math.floor(total / 60)} ${u.m} ${String(total % 60).padStart(2, "0")} ${u.s}`;
 }
 
 /** Whole days between two timestamps, never negative. */
