@@ -2,7 +2,7 @@
  * Tests for the ISS pass predictor.
  */
 
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect, jest } from "@jest/globals";
 import { classifyPassQuality, predictPasses } from "../pass-predictor";
 
 // Sample ISS TLE (epoch ~2024-04-09, used consistently with sgp4-propagator tests)
@@ -123,5 +123,20 @@ describe("predictPasses", () => {
   it("returns an empty array when hoursAhead is 0", () => {
     const passes = predictPasses(SAMPLE_TLE, MONTREAL_LAT, MONTREAL_LON, 0);
     expect(passes.length).toBe(0);
+  });
+
+  it("returns an empty array for a zero-length window even during a pass", () => {
+    // Run the clock to the peak of a real pass, when the satellite is in view.
+    const [pass] = predictPasses(SAMPLE_TLE, MONTREAL_LAT, MONTREAL_LON, 48);
+    expect(pass).toBeDefined();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(pass.maxTime);
+    try {
+      expect(predictPasses(SAMPLE_TLE, MONTREAL_LAT, MONTREAL_LON, 0)).toEqual([]);
+      // A window with some length still reports the pass under way.
+      const under = predictPasses(SAMPLE_TLE, MONTREAL_LAT, MONTREAL_LON, 1);
+      expect(under[0]?.riseTime).toBe(pass.maxTime);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
