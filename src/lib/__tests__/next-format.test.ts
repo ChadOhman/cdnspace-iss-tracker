@@ -25,6 +25,22 @@ describe("formatCoords", () => {
   it("treats the equator and prime meridian as north and east", () => {
     expect(formatCoords(0, 0)).toBe("0.0° N, 0.0° E");
   });
+
+  it("writes west as O in French and leaves the other three letters alone", () => {
+    expect(formatCoords(45.5, -113.49, "fr")).toBe("45.5° N, 113.5° O");
+    expect(formatCoords(-51.06, 81.04, "fr")).toBe("51.1° S, 81.0° E");
+  });
+
+  it("is unchanged in English, with or without the language named", () => {
+    expect(formatCoords(45.5, -113.49, "en")).toBe("45.5° N, 113.5° W");
+    expect(formatCoords(-51.06, 81.04, "en")).toBe(formatCoords(-51.06, 81.04));
+  });
+
+  it("has letters for every language the site offers", () => {
+    for (const locale of Object.keys(TRANSLATIONS) as Locale[]) {
+      expect(formatCoords(-10, -20, locale)).toMatch(/^10\.0° \S, 20\.0° \S$/);
+    }
+  });
 });
 
 describe("formatDuration", () => {

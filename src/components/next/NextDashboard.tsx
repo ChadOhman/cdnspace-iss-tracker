@@ -226,7 +226,7 @@ export function NextDashboard() {
               <span className="nx-label">{t("next.where")}</span>
               {orbital ? (
                 <>
-                  <span className="nx-now-big nx-mono">{formatCoords(orbital.lat, orbital.lon)}</span>
+                  <span className="nx-now-big nx-mono">{formatCoords(orbital.lat, orbital.lon, locale)}</span>
                   <span className="nx-sub">
                     {dist(orbital.altitude).value} {dist(orbital.altitude).unit} {t("next.up")} ·{" "}
                     {Math.round(speed(orbital.speedKmH).value).toLocaleString(locale)} {speed(orbital.speedKmH).unit}

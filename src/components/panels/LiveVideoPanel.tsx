@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import PanelFrame from "@/components/shared/PanelFrame";
 import { useLocale } from "@/context/LocaleContext";
 
@@ -18,12 +18,25 @@ const FALLBACK_STREAMS: Stream[] = [
   { id: "sen", label: "Sen 4K", videoId: "fO9e9jnhYK8" },
 ];
 
+const subscribeNever = () => () => {};
+
 export default function LiveVideoPanel() {
   const { t } = useLocale();
   const [streams, setStreams] = useState<Stream[]>(FALLBACK_STREAMS);
   const [activeIdx, setActiveIdx] = useState(0);
-  // Cache-buster forces fresh iframe on mount and stream switch
+  // The player's address carries the time (below), so it is added in the
+  // browser only. One drawn on the server could never match the browser's,
+  // and was thrown away and loaded a second time as soon as the page started.
+  const inBrowser = useSyncExternalStore(subscribeNever, () => true, () => false);
+  // Cache-buster: a fresh player on each page load and each stream switch, so
+  // it shows the current live stream instead of a cached state. It starts at
+  // the time the page loaded and goes up by one with each switch.
   const [cacheBuster, setCacheBuster] = useState(() => Date.now());
+  const pickStream = (i: number) => {
+    if (i === activeIdx) return;
+    setActiveIdx(i);
+    setCacheBuster((n) => n + 1);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -42,10 +55,6 @@ export default function LiveVideoPanel() {
     };
   }, []);
 
-  useEffect(() => {
-    setCacheBuster(Date.now());
-  }, [activeIdx]);
-
   const active = streams[activeIdx] ?? streams[0];
 
   const cameraToggle = (
@@ -53,7 +62,7 @@ export default function LiveVideoPanel() {
       {streams.map((stream, i) => (
         <button
           key={stream.id}
-          onClick={() => setActiveIdx(i)}
+          onClick={() => pickStream(i)}
           style={{
             padding: "1px 6px",
             borderRadius: 3,
@@ -87,22 +96,24 @@ export default function LiveVideoPanel() {
       bodyClassName=""
     >
       <div style={{ position: "relative", width: "100%", aspectRatio: "16 / 9" }}>
-        <iframe
-          key={`${active.videoId}-${cacheBuster}`}
-          src={`https://www.youtube.com/embed/${active.videoId}?autoplay=1&mute=1&controls=1&rel=0&_=${cacheBuster}`}
-          title={`ISS Live — ${active.label}`}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-            border: "none",
-            borderRadius: "0 0 4px 4px",
-          }}
-        />
+        {inBrowser && (
+          <iframe
+            key={`${active.videoId}-${cacheBuster}`}
+            src={`https://www.youtube.com/embed/${active.videoId}?autoplay=1&mute=1&controls=1&rel=0&_=${cacheBuster}`}
+            title={`ISS Live — ${active.label}`}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              border: "none",
+              borderRadius: "0 0 4px 4px",
+            }}
+          />
+        )}
       </div>
     </PanelFrame>
   );
