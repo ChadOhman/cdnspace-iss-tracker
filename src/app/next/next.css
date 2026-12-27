@@ -309,6 +309,11 @@ html:has(.nxd) .support-prompt { display: none !important; }
 .nxd-map { --map-ratio: 2; flex: 0 0 calc(1180 * var(--u)); min-width: 0; display: flex; flex-direction: column; gap: calc(16 * var(--u)); }
 /* Nobody can reach the zoom buttons on a wall. */
 .nxd .leaflet-control-zoom { display: none; }
+/* What is drawn on the map (station, sun, track lines) grows with the screen
+   like everything else, but is never smaller than on the other pages. */
+.nxd-map { --map-mark: max(1px, var(--u)); }
+.nxd-map .gt-past { stroke-width: calc(3 * var(--map-mark)); }
+.nxd-map .gt-ahead { stroke-width: calc(2 * var(--map-mark)); stroke-dasharray: calc(8 * var(--map-mark)) calc(6 * var(--map-mark)); }
 .nxd-legend { margin: 0; display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)) calc(36 * var(--u)); font-size: calc(22 * var(--u)); color: var(--nx-muted); }
 .nxd-legend > span { display: inline-flex; align-items: center; gap: calc(12 * var(--u)); white-space: nowrap; }
 .nxd-key-dot { width: calc(18 * var(--u)); height: calc(18 * var(--u)); box-sizing: border-box; border-radius: 50%; background: #ff3d3d; border: calc(2 * var(--u)) solid #fff; }

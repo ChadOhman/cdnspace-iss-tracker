@@ -48,7 +48,37 @@ describe("formatDuration", () => {
   });
 });
 
+describe("formatDuration in French", () => {
+  it("uses the French abbreviations for days and minutes", () => {
+    expect(formatDuration(43, "fr")).toBe("43 s");
+    expect(formatDuration(463, "fr")).toBe("7 min 43 s");
+    expect(formatDuration(5 * 3600 + 4 * 60 + 59, "fr")).toBe("5 h 04 min");
+    expect(formatDuration(86_400 + 6 * 3600, "fr")).toBe("1 j 6 h");
+    expect(formatDuration(40 * 86_400 + 5000, "fr")).toBe("40 j");
+    expect(formatDuration(-12, "fr")).toBe("0 s");
+  });
+
+  it("is unchanged in English, with or without the language named", () => {
+    for (const seconds of [0, 43, 463, 18_299, 108_000, 3_460_000]) {
+      expect(formatDuration(seconds, "en")).toBe(formatDuration(seconds));
+    }
+    expect(formatDuration(86_400 + 6 * 3600, "en")).toBe("1 d 6 h");
+  });
+
+  it("has a wording for every language the site offers", () => {
+    for (const locale of Object.keys(TRANSLATIONS) as Locale[]) {
+      expect(formatDuration(90_061, locale)).toMatch(/^1 \S+ 1 \S+$/);
+      expect(formatPeriod(92.9, locale)).toMatch(/^92 \S+ 54 \S+$/);
+    }
+  });
+});
+
 describe("formatPeriod", () => {
+  it("uses the French abbreviation for minutes", () => {
+    expect(formatPeriod(92.9, "fr")).toBe("92 min 54 s");
+    expect(formatPeriod(0, "fr")).toBe("—");
+  });
+
   it("keeps an orbital period in minutes and seconds, never hours", () => {
     expect(formatPeriod(92.9)).toBe("92 m 54 s");
     expect(formatPeriod(92)).toBe("92 m 00 s");

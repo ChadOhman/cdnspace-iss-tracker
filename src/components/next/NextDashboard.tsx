@@ -247,12 +247,12 @@ export function NextDashboard() {
                   <span className="nx-sub">
                     {orbital.isInSunlight && orbital.sunsetIn !== null && (
                       <>
-                        {t("next.sunsetIn")} <span className="nx-num">{formatDuration(orbital.sunsetIn)}</span>
+                        {t("next.sunsetIn")} <span className="nx-num">{formatDuration(orbital.sunsetIn, locale)}</span>
                       </>
                     )}
                     {!orbital.isInSunlight && orbital.sunriseIn !== null && (
                       <>
-                        {t("next.sunriseIn")} <span className="nx-num">{formatDuration(orbital.sunriseIn)}</span>
+                        {t("next.sunriseIn")} <span className="nx-num">{formatDuration(orbital.sunriseIn, locale)}</span>
                       </>
                     )}
                   </span>
@@ -289,7 +289,7 @@ export function NextDashboard() {
                       {nextPass.riseTime > now && (
                         <>
                           {t("next.passIn")}{" "}
-                          <span className="nx-num">{formatDuration((nextPass.riseTime - now) / 1000)}</span> ·{" "}
+                          <span className="nx-num">{formatDuration((nextPass.riseTime - now) / 1000, locale)}</span> ·{" "}
                         </>
                       )}
                       {Math.round(nextPass.maxElevation)}° {t("next.passMax")} · <a href="#sky">{t("next.passAll")}</a>
@@ -326,7 +326,7 @@ export function NextDashboard() {
                   <span className="nx-now-big">{eventNext.title}</span>
                   <span className="nx-sub">
                     {t("next.passIn")}{" "}
-                    <span className="nx-num">{formatDuration((eventNext.scheduledStart - now) / 1000)}</span>
+                    <span className="nx-num">{formatDuration((eventNext.scheduledStart - now) / 1000, locale)}</span>
                   </span>
                 </>
               ) : (
@@ -497,7 +497,7 @@ function OrbitStats({ orbital }: { orbital: OrbitalState }) {
         </dd>
       </div>
       <Stat label={t("next.speed")} value={Math.round(spd.value).toLocaleString(locale)} unit={spd.unit} />
-      <Stat label={t("next.period")} value={formatPeriod(orbital.period)} />
+      <Stat label={t("next.period")} value={formatPeriod(orbital.period, locale)} />
       <Stat label={t("next.apoPeri")} value={`${apo.value.toFixed(0)} / ${peri.value.toFixed(0)}`} unit={apo.unit} />
       <Stat label={t("next.inclination")} value={`${orbital.inclination.toFixed(2)}°`} />
       <Stat label={t("next.beta")} value={`${orbital.betaAngle.toFixed(1)}°`} hint={t("next.betaHint")} />
