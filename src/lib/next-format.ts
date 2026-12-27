@@ -4,10 +4,17 @@
 
 import type { Locale } from "./i18n";
 
-/** "51.1° S, 81.0° E" */
-export function formatCoords(lat: number, lon: number): string {
-  const ns = lat >= 0 ? "N" : "S";
-  const ew = lon >= 0 ? "E" : "W";
+/** The letters each language uses for the four hemispheres. West is "O" (ouest) in French. */
+const HEMISPHERES: Record<Locale, { n: string; s: string; e: string; w: string }> = {
+  en: { n: "N", s: "S", e: "E", w: "W" },
+  fr: { n: "N", s: "S", e: "E", w: "O" },
+};
+
+/** "51.1° S, 81.0° E"; in French west is written "O" ("45.5° N, 113.5° O"). */
+export function formatCoords(lat: number, lon: number, locale: Locale = "en"): string {
+  const h = HEMISPHERES[locale];
+  const ns = lat >= 0 ? h.n : h.s;
+  const ew = lon >= 0 ? h.e : h.w;
   return `${Math.abs(lat).toFixed(1)}° ${ns}, ${Math.abs(lon).toFixed(1)}° ${ew}`;
 }
 

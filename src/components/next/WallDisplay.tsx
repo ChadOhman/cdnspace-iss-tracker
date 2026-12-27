@@ -333,7 +333,7 @@ export function WallDisplay() {
                 <>
                   <div className="nxd-block">
                     <span className="nxd-kicker">{t("display.whereNow")}</span>
-                    <span className="nxd-big nx-mono">{formatCoords(orbital.lat, orbital.lon)}</span>
+                    <span className="nxd-big nx-mono">{formatCoords(orbital.lat, orbital.lon, locale)}</span>
                   </div>
                   <div className="nxd-figures">
                     <div className="nxd-figure">
