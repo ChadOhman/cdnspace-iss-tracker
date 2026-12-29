@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useTelemetryStream } from "@/hooks/useTelemetryStream";
 import { useBuildCheck } from "@/hooks/useBuildCheck";
@@ -8,6 +8,18 @@ import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { PassPrediction } from "@/lib/types";
 import { passesUrl, readStoredMinElev } from "@/lib/pass-settings";
+import {
+  DEFAULT_ALT_UNIT,
+  altitudeText,
+  altitudeToMetres,
+  readStoredAltUnit,
+  readStoredObserver,
+  storeAltUnit,
+  storeObserver,
+  subscribeObserver,
+  type AltUnit,
+  type ObserverLoc,
+} from "@/lib/observer-location";
 import {
   COVER_FROM,
   COVER_TO,
@@ -335,6 +347,10 @@ function Divider() {
   return <div style={{ borderTop: "1px solid var(--color-border-subtle)", margin: "6px 0" }} />;
 }
 
+// What the server draws: it cannot see the place saved in the browser.
+const noObserver = (): ObserverLoc | null => null;
+const defaultAltUnit = (): AltUnit => DEFAULT_ALT_UNIT;
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function TrackPage() {
@@ -344,46 +360,33 @@ export default function TrackPage() {
   const { orbital, telemetry, connected } = useTelemetryStream();
 
   // ── Observer location ──────────────────────────────────────────────────────
-  type ObserverLoc = { lat: number; lon: number; altitudeM?: number };
-  const [observer, setObserver] = useState<ObserverLoc | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const stored = localStorage.getItem("iss-observer-loc");
-      if (stored) return JSON.parse(stored) as ObserverLoc;
-    } catch { /* ignore */ }
-    return null;
-  });
-  const [obsInputLat, setObsInputLat] = useState(observer ? observer.lat.toString() : "");
-  const [obsInputLon, setObsInputLon] = useState(observer ? observer.lon.toString() : "");
-  const [altUnit, setAltUnit] = useState<"m" | "ft">(() => {
-    if (typeof window === "undefined") return "m";
-    return (localStorage.getItem("iss-observer-alt-unit") as "m" | "ft") || "m";
-  });
-  const [obsInputAlt, setObsInputAlt] = useState(() => {
-    if (!observer?.altitudeM) return "";
-    return altUnit === "ft"
-      ? (observer.altitudeM * 3.28084).toFixed(0)
-      : observer.altitudeM.toFixed(0);
-  });
+  // The saved place and unit live in browser storage. The server and the
+  // first draw in the browser both see none, so the two match; the saved
+  // values are applied straight after.
+  const observer = useSyncExternalStore(subscribeObserver, readStoredObserver, noObserver);
+  const altUnit = useSyncExternalStore(subscribeObserver, readStoredAltUnit, defaultAltUnit);
+
+  // What is typed in each box. Null means untouched: the box shows the saved place.
+  const [latDraft, setObsInputLat] = useState<string | null>(null);
+  const [lonDraft, setObsInputLon] = useState<string | null>(null);
+  const [altDraft, setObsInputAlt] = useState<string | null>(null);
+  const obsInputLat = latDraft ?? (observer ? observer.lat.toString() : "");
+  const obsInputLon = lonDraft ?? (observer ? observer.lon.toString() : "");
+  const obsInputAlt = altDraft ?? (observer?.altitudeM ? altitudeText(observer.altitudeM, altUnit) : "");
   const [geoError, setGeoError] = useState<string | null>(null);
 
   const persistObserver = useCallback((loc: ObserverLoc) => {
-    setObserver(loc);
-    setObsInputLat(loc.lat.toString());
-    setObsInputLon(loc.lon.toString());
-    try { localStorage.setItem("iss-observer-loc", JSON.stringify(loc)); } catch { /* ignore */ }
+    storeObserver(loc);
+    // The boxes show the place just saved.
+    setObsInputLat(null);
+    setObsInputLon(null);
   }, []);
 
-  const handleAltUnitChange = useCallback((unit: "m" | "ft") => {
-    setAltUnit(unit);
-    try { localStorage.setItem("iss-observer-alt-unit", unit); } catch { /* ignore */ }
+  const handleAltUnitChange = useCallback((unit: AltUnit) => {
+    storeAltUnit(unit);
     // Re-display the current altitude in the new unit
     if (observer?.altitudeM !== undefined) {
-      setObsInputAlt(
-        unit === "ft"
-          ? (observer.altitudeM * 3.28084).toFixed(0)
-          : observer.altitudeM.toFixed(0)
-      );
+      setObsInputAlt(altitudeText(observer.altitudeM, unit));
     }
   }, [observer]);
 
@@ -398,23 +401,18 @@ export default function TrackPage() {
         const altitudeM = typeof pos.coords.altitude === "number" && pos.coords.altitude !== null
           ? pos.coords.altitude
           : undefined;
+        // With no height from the device, the altitude box keeps what it shows.
+        setObsInputAlt(altitudeM !== undefined ? altitudeText(altitudeM, altUnit) : obsInputAlt);
         persistObserver({
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
           altitudeM,
         });
-        if (altitudeM !== undefined) {
-          setObsInputAlt(
-            altUnit === "ft"
-              ? (altitudeM * 3.28084).toFixed(0)
-              : altitudeM.toFixed(0)
-          );
-        }
       },
       (err) => setGeoError(err.message),
       { timeout: 10000, enableHighAccuracy: true }
     );
-  }, [persistObserver, altUnit]);
+  }, [persistObserver, altUnit, obsInputAlt]);
 
   const handleManualSet = useCallback(() => {
     const lat = parseFloat(obsInputLat);
@@ -431,7 +429,7 @@ export default function TrackPage() {
         return;
       }
       // Convert to meters if user entered feet
-      altitudeM = altUnit === "ft" ? parsedAlt / 3.28084 : parsedAlt;
+      altitudeM = altitudeToMetres(parsedAlt, altUnit);
     }
     setGeoError(null);
     persistObserver({ lat, lon, altitudeM });
@@ -1276,8 +1274,11 @@ export default function TrackPage() {
                     style={{
                       padding: "4px 8px",
                       background: altUnit === "m" ? "rgba(0,229,255,0.15)" : "transparent",
-                      border: `1px solid ${altUnit === "m" ? "var(--color-accent-cyan)" : "rgba(0,229,255,0.2)"}`,
-                      borderRight: "none",
+                      // No right edge: the "ft" button supplies it. Written without the
+                      // `border` shorthand, which would put the edge back on a redraw.
+                      borderStyle: "solid",
+                      borderWidth: "1px 0 1px 1px",
+                      borderColor: altUnit === "m" ? "var(--color-accent-cyan)" : "rgba(0,229,255,0.2)",
                       borderRadius: "3px 0 0 3px",
                       color: altUnit === "m" ? "var(--color-accent-cyan)" : "var(--color-text-muted)",
                       fontSize: 9,
