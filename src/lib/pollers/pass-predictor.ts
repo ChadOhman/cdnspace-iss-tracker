@@ -75,6 +75,9 @@ export function predictPasses(
   hoursAhead = 48,
   minElevation = DEFAULT_MIN_ELEVATION
 ): PassPrediction[] {
+  // A window with no length holds no pass, even if one is under way right now.
+  if (!(hoursAhead > 0)) return [];
+
   const satrec = twoline2satrec(tle.line1, tle.line2);
 
   // Observer geodetic (radians for satellite.js)

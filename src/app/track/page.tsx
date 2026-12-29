@@ -1032,8 +1032,8 @@ export default function TrackPage() {
                 {Math.round(spdDisplay.value).toLocaleString()} {spdDisplay.unit}
               </span>
             )}
-            <span>{orbital.lat.toFixed(2)}°{orbital.lat >= 0 ? "N" : "S"}</span>
-            <span>{orbital.lon.toFixed(2)}°{orbital.lon >= 0 ? "E" : "W"}</span>
+            <span>{Math.abs(orbital.lat).toFixed(2)}°{orbital.lat >= 0 ? "N" : "S"}</span>
+            <span>{Math.abs(orbital.lon).toFixed(2)}°{orbital.lon >= 0 ? "E" : "W"}</span>
           </div>
         )}
 
@@ -1318,7 +1318,7 @@ export default function TrackPage() {
                   <Divider />
                   <Row
                     label="OBSERVER"
-                    value={`${observer.lat.toFixed(3)}° ${observer.lat >= 0 ? "N" : "S"}, ${Math.abs(observer.lon).toFixed(3)}° ${observer.lon >= 0 ? "E" : "W"}`}
+                    value={`${Math.abs(observer.lat).toFixed(3)}° ${observer.lat >= 0 ? "N" : "S"}, ${Math.abs(observer.lon).toFixed(3)}° ${observer.lon >= 0 ? "E" : "W"}`}
                   />
                   {obsValues && (
                     <>

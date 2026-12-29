@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef } from "react";
 import PanelFrame from "@/components/shared/PanelFrame";
 import { useLocale } from "@/context/LocaleContext";
 
@@ -18,16 +18,34 @@ const FALLBACK_STREAMS: Stream[] = [
   { id: "sen", label: "Sen 4K", videoId: "fO9e9jnhYK8" },
 ];
 
-const subscribeNever = () => () => {};
-
 export default function LiveVideoPanel() {
   const { t } = useLocale();
   const [streams, setStreams] = useState<Stream[]>(FALLBACK_STREAMS);
   const [activeIdx, setActiveIdx] = useState(0);
-  // The player's address carries the time (below), so it is added in the
-  // browser only. One drawn on the server could never match the browser's,
-  // and was thrown away and loaded a second time as soon as the page started.
-  const inBrowser = useSyncExternalStore(subscribeNever, () => true, () => false);
+  // The player is added in the browser, and only while this panel is on
+  // screen. Its address carries the time (below), so one drawn on the server
+  // could never match the browser's. And the classic page holds this panel
+  // twice, once for phones and once for wider screens, with one of the two
+  // hidden: a player there would stream the video a second time, unseen.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [displayed, setDisplayed] = useState(false);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    if (typeof ResizeObserver === "undefined") {
+      // A browser that cannot tell shows the player wherever the panel is.
+      const timer = setTimeout(() => setDisplayed(true), 0);
+      return () => clearTimeout(timer);
+    }
+    // A hidden panel has no width. This also reports the first size, and
+    // again whenever the layout shows or hides the panel.
+    const observer = new ResizeObserver((entries) => {
+      const last = entries[entries.length - 1];
+      setDisplayed(last.contentRect.width > 0);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   // Cache-buster: a fresh player on each page load and each stream switch, so
   // it shows the current live stream instead of a cached state. It starts at
   // the time the page loaded and goes up by one with each switch.
@@ -95,8 +113,8 @@ export default function LiveVideoPanel() {
       headerRight={cameraToggle}
       bodyClassName=""
     >
-      <div style={{ position: "relative", width: "100%", aspectRatio: "16 / 9" }}>
-        {inBrowser && (
+      <div ref={boxRef} style={{ position: "relative", width: "100%", aspectRatio: "16 / 9" }}>
+        {displayed && (
           <iframe
             key={`${active.videoId}-${cacheBuster}`}
             src={`https://www.youtube.com/embed/${active.videoId}?autoplay=1&mute=1&controls=1&rel=0&_=${cacheBuster}`}
