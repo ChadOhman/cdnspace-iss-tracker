@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "./track.css";
 
 export const metadata: Metadata = {
   title: "ISS Ground Track — Live Map",

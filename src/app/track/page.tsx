@@ -281,7 +281,7 @@ function CardHeader({ title, badge }: { title: string; badge?: React.ReactNode }
       borderBottom: "1px solid var(--color-border-accent)",
       borderRadius: "6px 6px 0 0",
     }}>
-      <span style={{
+      <span className="trk-card-title" style={{
         color: "var(--color-accent-cyan)",
         fontSize: 9,
         letterSpacing: "0.12em",
@@ -322,16 +322,16 @@ function Row({ label, value, valueColor }: {
   valueColor?: string;
 }) {
   return (
-    <div style={{
+    <div className="trk-row" style={{
       display: "flex",
       justifyContent: "space-between",
       alignItems: "baseline",
       marginBottom: 4,
     }}>
-      <span style={{ color: "var(--color-text-muted)", fontSize: 9, letterSpacing: "0.04em" }}>
+      <span className="trk-sm" style={{ color: "var(--color-text-muted)", fontSize: 9, letterSpacing: "0.04em" }}>
         {label}
       </span>
-      <span style={{
+      <span className="trk-md" style={{
         color: valueColor ?? "var(--color-text-primary)",
         fontSize: 10,
         fontVariantNumeric: "tabular-nums",
@@ -434,6 +434,19 @@ export default function TrackPage() {
     setGeoError(null);
     persistObserver({ lat, lon, altitudeM });
   }, [obsInputLat, obsInputLon, obsInputAlt, altUnit, persistObserver]);
+
+  // For the three boxes of the place. They keep the full keyboard, because
+  // the number pad on an iPhone has no minus sign for west and south. Its
+  // Enter key saves, as SET does.
+  const placeInputProps: React.InputHTMLAttributes<HTMLInputElement> = {
+    autoCapitalize: "off",
+    autoCorrect: "off",
+    spellCheck: false,
+    enterKeyHint: "done",
+    onKeyDown: (e) => {
+      if (e.key === "Enter") handleManualSet();
+    },
+  };
 
   // ── Pass predictions ───────────────────────────────────────────────────────
   const [passes, setPasses] = useState<PassPrediction[] | null>(null);
@@ -660,6 +673,10 @@ export default function TrackPage() {
   const wrapRef = useRef<WorldFollower | null>(null);
   const pathHistoryRef = useRef<[number, number][]>([]);
   const initialCenteredRef = useRef(false);
+  const mapResizeRef = useRef<ResizeObserver | null>(null);
+  // Phone layout: the map can take the whole screen, and its legend opens on request.
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
 
   // ── Initialize Leaflet ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -686,6 +703,23 @@ export default function TrackPage() {
       });
       map.on("resize", () => map.setMinZoom(minZoomForWidth(map.getSize().x)));
       const wrap = new WorldFollower(map);
+
+      // Leaflet measures its box again only when the window changes size. On a
+      // phone the box also changes when the map is expanded or the layout
+      // turns, so the box itself is watched.
+      if (typeof ResizeObserver !== "undefined") {
+        const resize = new ResizeObserver(() => map.invalidateSize());
+        resize.observe(mapRef.current);
+        mapResizeRef.current = resize;
+      }
+
+      // On a phone the credits are cut to one line (track.css). A tap shows
+      // them in full; the links in them still open.
+      const credits = map.attributionControl?.getContainer();
+      credits?.addEventListener("click", (e) => {
+        if ((e.target as HTMLElement).closest("a")) return;
+        credits.classList.toggle("is-open");
+      });
 
       // Satellite imagery basemap
       L.tileLayer(
@@ -824,6 +858,8 @@ export default function TrackPage() {
         clearInterval(terminatorIntervalRef.current);
         terminatorIntervalRef.current = null;
       }
+      mapResizeRef.current?.disconnect();
+      mapResizeRef.current = null;
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -969,55 +1005,21 @@ export default function TrackPage() {
   const periodSec = orbital ? Math.round((orbital.period - periodMin) * 60) : 0;
 
   return (
-    <div style={{
-      width: "100vw",
-      height: "100vh",
-      background: "var(--color-bg-primary)",
-      display: "flex",
-      flexDirection: "column",
-      overflow: "hidden",
-      fontFamily: "var(--font-jetbrains-mono), monospace",
-    }}>
+    // The layout is in track.css, so that it can change with the screen.
+    <div className={`trk-page${mapExpanded ? " is-map-expanded" : ""}`}>
       {/* ── Header ── */}
-      <div style={{
-        height: 48,
-        flexShrink: 0,
-        background: "rgba(0,0,0,0.6)",
-        borderBottom: "1px solid rgba(0,229,255,0.2)",
-        display: "flex",
-        alignItems: "center",
-        padding: "0 16px",
-        gap: 16,
-        zIndex: 1000,
-      }}>
-        <Link href="/" style={{
-          color: "var(--color-accent-cyan)",
-          textDecoration: "none",
-          fontSize: 11,
-          letterSpacing: "0.05em",
-          border: "1px solid rgba(0,229,255,0.3)",
-          padding: "2px 8px",
-          borderRadius: 3,
-          whiteSpace: "nowrap",
-        }}>
-          &larr; {t("pages.dashboard")}
+      <div className="trk-header">
+        {/* Phones show the arrow alone, so the link is named for screen readers. */}
+        <Link href="/" className="trk-back" aria-label={t("pages.dashboard")}>
+          &larr;<span className="trk-back-label"> {t("pages.dashboard")}</span>
         </Link>
 
-        <span style={{
-          color: "var(--color-accent-cyan)",
-          fontSize: 13,
-          letterSpacing: "0.1em",
-          whiteSpace: "nowrap",
-        }}>
+        <span className="trk-title">
           {t("pages.groundTrack")}
         </span>
 
         {orbital && (
-          <div style={{
-            display: "flex", gap: 14,
-            fontSize: 10, color: "var(--color-text-muted)",
-            fontVariantNumeric: "tabular-nums",
-          }}>
+          <div className="trk-stats">
             {altDisplay && (
               <span>
                 <span style={{ color: "var(--color-accent-cyan)", marginRight: 3 }}>ALT</span>
@@ -1035,40 +1037,28 @@ export default function TrackPage() {
           </div>
         )}
 
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="trk-status">
           <div style={{
             width: 6, height: 6, borderRadius: "50%",
             background: connected ? "var(--color-accent-green)" : "var(--color-accent-red)",
             boxShadow: connected ? "0 0 6px var(--color-accent-green)" : "none",
           }} />
-          <span style={{ color: "var(--color-text-muted)", fontSize: 10 }}>
+          <span className="trk-status-label">
             {connected ? t("pages.live") : t("pages.offline")}
           </span>
         </div>
       </div>
 
-      {/* ── Body: two-column layout ── */}
-      <div style={{
-        flex: 1,
-        display: "grid",
-        gridTemplateColumns: "40% 60%",
-        overflow: "hidden",
-      }}>
+      {/* ── Body: two columns; on a phone, the map above the cards ── */}
+      <div className="trk-body">
         {/* ── Left column: data cards ── */}
-        <div style={{
-          overflowY: "auto",
-          padding: "10px 8px 10px 10px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-          borderRight: "1px solid var(--color-border-accent)",
-        }}>
+        <div className="trk-cards">
 
           {/* 1. Current Position Card */}
           <Card>
             <CardHeader title="CURRENT POSITION" badge={
               orbital ? (
-                <span style={{
+                <span className="trk-sm" style={{
                   fontSize: 8, color: "var(--color-accent-green)",
                   letterSpacing: "0.08em",
                 }}>LIVE</span>
@@ -1094,7 +1084,7 @@ export default function TrackPage() {
                   </>
                 );
               })() : (
-                <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>{t("common.loading")}</span>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)" }}>{t("common.loading")}</span>
               )}
             </CardBody>
           </Card>
@@ -1118,7 +1108,7 @@ export default function TrackPage() {
                   </>
                 );
               })() : (
-                <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>{t("common.loading")}</span>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)" }}>{t("common.loading")}</span>
               )}
             </CardBody>
           </Card>
@@ -1139,7 +1129,7 @@ export default function TrackPage() {
                         ? "0 0 8px 3px rgba(251,191,36,0.5)"
                         : "0 0 6px 2px rgba(129,140,248,0.4)",
                     }} />
-                    <span style={{
+                    <span className="trk-md" style={{
                       color: orbital.isInSunlight ? "#fbbf24" : "#818cf8",
                       fontSize: 11, letterSpacing: "0.06em",
                     }}>
@@ -1154,7 +1144,7 @@ export default function TrackPage() {
                   )}
                   <Divider />
                   <Row label="BETA ANGLE" value={`${orbital.betaAngle.toFixed(1)}°`} />
-                  <div style={{ fontSize: 9, color: "var(--color-text-muted)", marginTop: 4, lineHeight: 1.5 }}>
+                  <div className="trk-sm" style={{ fontSize: 9, color: "var(--color-text-muted)", marginTop: 4, lineHeight: 1.5 }}>
                     {Math.abs(orbital.betaAngle) > 60
                       ? "High beta — long eclipse-free periods"
                       : Math.abs(orbital.betaAngle) > 30
@@ -1163,7 +1153,7 @@ export default function TrackPage() {
                   </div>
                 </>
               ) : (
-                <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>{t("common.loading")}</span>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)" }}>{t("common.loading")}</span>
               )}
             </CardBody>
           </Card>
@@ -1173,6 +1163,7 @@ export default function TrackPage() {
             <CardHeader title="OBSERVER LOCATION" />
             <CardBody>
               <button
+                className="trk-btn"
                 onClick={handleUseMyLocation}
                 style={{
                   width: "100%",
@@ -1193,8 +1184,11 @@ export default function TrackPage() {
 
               <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
                 <input
+                  className="trk-input"
                   type="text"
                   placeholder="Lat (e.g. 43.65)"
+                  aria-label="Latitude"
+                  {...placeInputProps}
                   value={obsInputLat}
                   onChange={(e) => setObsInputLat(e.target.value)}
                   style={{
@@ -1209,8 +1203,11 @@ export default function TrackPage() {
                   }}
                 />
                 <input
+                  className="trk-input"
                   type="text"
                   placeholder="Lon (e.g. -79.38)"
+                  aria-label="Longitude"
+                  {...placeInputProps}
                   value={obsInputLon}
                   onChange={(e) => setObsInputLon(e.target.value)}
                   style={{
@@ -1225,6 +1222,7 @@ export default function TrackPage() {
                   }}
                 />
                 <button
+                  className="trk-btn"
                   onClick={handleManualSet}
                   style={{
                     padding: "4px 8px",
@@ -1244,7 +1242,7 @@ export default function TrackPage() {
 
               {/* Altitude input with unit selector */}
               <div style={{ display: "flex", gap: 4, marginBottom: 8, alignItems: "center" }}>
-                <span style={{
+                <span className="trk-sm" style={{
                   fontSize: 9,
                   color: "var(--color-text-muted)",
                   letterSpacing: "0.06em",
@@ -1253,8 +1251,11 @@ export default function TrackPage() {
                   ALTITUDE
                 </span>
                 <input
+                  className="trk-input"
                   type="text"
                   placeholder={altUnit === "ft" ? "e.g. 2300" : "e.g. 700"}
+                  aria-label="Altitude"
+                  {...placeInputProps}
                   value={obsInputAlt}
                   onChange={(e) => setObsInputAlt(e.target.value)}
                   style={{
@@ -1270,6 +1271,7 @@ export default function TrackPage() {
                 />
                 <div style={{ display: "flex", gap: 0 }}>
                   <button
+                    className="trk-btn trk-unit-btn"
                     onClick={() => handleAltUnitChange("m")}
                     style={{
                       padding: "4px 8px",
@@ -1290,6 +1292,7 @@ export default function TrackPage() {
                     m
                   </button>
                   <button
+                    className="trk-btn trk-unit-btn"
                     onClick={() => handleAltUnitChange("ft")}
                     style={{
                       padding: "4px 8px",
@@ -1309,7 +1312,7 @@ export default function TrackPage() {
               </div>
 
               {geoError && (
-                <div style={{ fontSize: 9, color: "var(--color-accent-red)", marginBottom: 6 }}>
+                <div className="trk-sm" style={{ fontSize: 9, color: "var(--color-accent-red)", marginBottom: 6 }}>
                   {geoError}
                 </div>
               )}
@@ -1347,20 +1350,26 @@ export default function TrackPage() {
           {/* Telescope Control Card (ASCOM Alpaca) */}
           <Card>
             <CardHeader title="TELESCOPE CONTROL" badge={
-              <span style={{ fontSize: 8, color: "var(--color-text-muted)" }}>ASCOM ALPACA</span>
+              <span className="trk-sm" style={{ fontSize: 8, color: "var(--color-text-muted)" }}>ASCOM ALPACA</span>
             } />
             <CardBody>
-              <p style={{ fontSize: 10, color: "var(--color-text-muted)", marginBottom: 10, lineHeight: 1.5 }}>
+              <p className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)", marginBottom: 10, lineHeight: 1.5 }}>
                 Point any ASCOM Alpaca-compatible telescope at the ISS. Works with the ASCOM Platform (Windows), INDIGO (macOS/Linux), or direct Alpaca servers (Celestron, Sky-Watcher, iOptron, SeeStar, etc.).
               </p>
 
               {/* Connection form */}
               <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
                 <input
+                  className="trk-input"
                   type="text"
                   value={telescopeHost}
                   onChange={(e) => setTelescopeHost(e.target.value)}
                   placeholder="host:port (e.g. 192.168.1.100:11111)"
+                  aria-label="Telescope host and port"
+                  inputMode="url"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
                   disabled={telescopeStatus !== "disconnected"}
                   style={{
                     flex: 1,
@@ -1375,6 +1384,7 @@ export default function TrackPage() {
                 />
                 {telescopeStatus === "disconnected" ? (
                   <button
+                    className="trk-btn"
                     onClick={handleTelescopeConnect}
                     style={{
                       padding: "5px 12px",
@@ -1393,6 +1403,7 @@ export default function TrackPage() {
                   </button>
                 ) : (
                   <button
+                    className="trk-btn"
                     onClick={handleTelescopeDisconnect}
                     style={{
                       padding: "5px 12px",
@@ -1442,11 +1453,11 @@ export default function TrackPage() {
                       : "none",
                   }}
                 />
-                <span style={{ fontSize: 10, color: "var(--color-text-primary)", fontWeight: 600, letterSpacing: "0.1em" }}>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-primary)", fontWeight: 600, letterSpacing: "0.1em" }}>
                   {telescopeStatus.toUpperCase()}
                 </span>
                 {alpacaState?.slewing && telescopeStatus !== "slewing" && (
-                  <span style={{ fontSize: 9, color: "var(--color-accent-cyan)", marginLeft: "auto" }}>
+                  <span className="trk-sm" style={{ fontSize: 9, color: "var(--color-accent-cyan)", marginLeft: "auto" }}>
                     SLEWING
                   </span>
                 )}
@@ -1454,7 +1465,7 @@ export default function TrackPage() {
 
               {/* Topocentric position readout */}
               {topo && telescopeStatus !== "disconnected" && (
-                <div style={{ marginBottom: 8, fontSize: 10, color: "var(--color-text-muted)" }}>
+                <div className="trk-md" style={{ marginBottom: 8, fontSize: 10, color: "var(--color-text-muted)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
                     <span>RA</span>
                     <span style={{ color: "var(--color-accent-cyan)", fontVariantNumeric: "tabular-nums" }}>
@@ -1481,7 +1492,7 @@ export default function TrackPage() {
 
               {/* Error message */}
               {telescopeError && (
-                <div style={{
+                <div className="trk-sm" style={{
                   padding: "4px 6px",
                   background: "rgba(255,61,61,0.1)",
                   border: "1px solid rgba(255,61,61,0.3)",
@@ -1496,8 +1507,9 @@ export default function TrackPage() {
               )}
 
               {/* Action buttons */}
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <div className="trk-actions" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button
+                  className="trk-btn"
                   onClick={handleGoto}
                   disabled={telescopeStatus !== "connected" || !topo}
                   style={{
@@ -1517,6 +1529,7 @@ export default function TrackPage() {
                   GOTO ISS
                 </button>
                 <button
+                  className="trk-btn"
                   onClick={handleTrackToggle}
                   disabled={telescopeStatus !== "connected"}
                   style={{
@@ -1537,6 +1550,7 @@ export default function TrackPage() {
                   {isTracking ? "STOP TRACK" : "TRACK"}
                 </button>
                 <button
+                  className="trk-btn"
                   onClick={handleAutoFollowToggle}
                   disabled={telescopeStatus === "disconnected"}
                   title="Continuously re-slew the telescope to follow the ISS while it's above 10° elevation. Telescope tracking should also be enabled."
@@ -1562,6 +1576,7 @@ export default function TrackPage() {
                     : "FOLLOW"}
                 </button>
                 <button
+                  className="trk-btn"
                   onClick={handleAbort}
                   disabled={telescopeStatus === "disconnected"}
                   style={{
@@ -1583,7 +1598,7 @@ export default function TrackPage() {
                 </button>
               </div>
               {autoFollow && (
-                <div style={{ fontSize: 9, color: "var(--color-text-muted)", marginTop: 4 }}>
+                <div className="trk-sm" style={{ fontSize: 9, color: "var(--color-text-muted)", marginTop: 4 }}>
                   {autoFollowStatus === "following"
                     ? "Auto-follow active — re-slewing every 2s"
                     : autoFollowStatus === "waiting"
@@ -1598,20 +1613,20 @@ export default function TrackPage() {
           <Card>
             <CardHeader title="NEXT PASSES" badge={
               observer
-                ? <span style={{ fontSize: 8, color: "var(--color-text-muted)" }}>
+                ? <span className="trk-sm" style={{ fontSize: 8, color: "var(--color-text-muted)" }}>
                     {observer.lat.toFixed(2)}°, {observer.lon.toFixed(2)}°
                   </span>
                 : null
             } />
             <CardBody>
               {!observer ? (
-                <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)" }}>
                   Set observer location above to see upcoming passes.
                 </span>
               ) : passesLoading ? (
-                <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>Computing passes…</span>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)" }}>Computing passes…</span>
               ) : passesError ? (
-                <span style={{ fontSize: 9, color: "var(--color-accent-red)" }}>Error: {passesError}</span>
+                <span className="trk-sm" style={{ fontSize: 9, color: "var(--color-accent-red)" }}>Error: {passesError}</span>
               ) : passes && passes.length > 0 ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {passes.map((p, i) => {
@@ -1627,14 +1642,14 @@ export default function TrackPage() {
                           display: "flex", justifyContent: "space-between",
                           alignItems: "center", marginBottom: 3,
                         }}>
-                          <span style={{
+                          <span className="trk-md" style={{
                             fontSize: 10,
                             color: isBright ? "var(--color-accent-yellow)" : "var(--color-text-primary)",
                             letterSpacing: "0.04em",
                           }}>
                             {isBright ? "★ " : ""}{formatPassTime(p.riseTime)}
                           </span>
-                          <span style={{
+                          <span className="trk-sm" style={{
                             fontSize: 9,
                             background: p.quality === "bright" ? "rgba(255,214,0,0.15)" :
                                         p.quality === "good" ? "rgba(0,255,136,0.1)" :
@@ -1648,12 +1663,12 @@ export default function TrackPage() {
                             {p.quality.toUpperCase()}
                           </span>
                         </div>
-                        <div style={{ display: "flex", gap: 12, fontSize: 9, color: "var(--color-text-muted)" }}>
+                        <div className="trk-sm" style={{ display: "flex", gap: 12, fontSize: 9, color: "var(--color-text-muted)" }}>
                           <span>MAX <span style={{ color: "var(--color-text-primary)" }}>{p.maxElevation.toFixed(0)}°</span></span>
                           <span>DUR <span style={{ color: "var(--color-text-primary)" }}>{formatDuration(p.riseTime, p.setTime)}</span></span>
                           <span>MAG <span style={{ color: "var(--color-text-primary)" }}>{p.magnitude.toFixed(1)}</span></span>
                         </div>
-                        <div style={{ fontSize: 8, color: "var(--color-text-muted)", marginTop: 2 }}>
+                        <div className="trk-sm" style={{ fontSize: 8, color: "var(--color-text-muted)", marginTop: 2 }}>
                           Rise {formatAzimuth(p.riseAzimuth)} → Set {formatAzimuth(p.setAzimuth)}
                         </div>
                       </div>
@@ -1661,7 +1676,7 @@ export default function TrackPage() {
                   })}
                 </div>
               ) : (
-                <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>No passes found.</span>
+                <span className="trk-md" style={{ fontSize: 10, color: "var(--color-text-muted)" }}>No passes found.</span>
               )}
             </CardBody>
           </Card>
@@ -1683,29 +1698,44 @@ export default function TrackPage() {
         </div>
 
         {/* ── Right column: map ── */}
-        <div style={{ position: "relative", overflow: "hidden" }}>
-          <div ref={mapRef} style={{ width: "100%", height: "100%" }} />
+        <div className="trk-map">
+          <div ref={mapRef} className="trk-map-canvas" />
 
-          {/* Map legend (bottom-right) */}
-          <div style={{
-            position: "absolute", bottom: 24, right: 16,
-            zIndex: 900,
-            background: "rgba(13,17,23,0.85)",
-            border: "1px solid rgba(0,229,255,0.15)",
-            borderRadius: 4, padding: "7px 10px",
-            backdropFilter: "blur(4px)",
-            fontSize: 9, color: "var(--color-text-muted)",
-            fontFamily: "var(--font-jetbrains-mono), monospace",
-            pointerEvents: "none",
-            display: "flex", flexDirection: "column", gap: 4,
-          }}>
+          {/* Phones only: give the whole screen to the map, or hand it back. */}
+          <button
+            type="button"
+            className="trk-map-expand"
+            onClick={() => setMapExpanded((v) => !v)}
+            aria-pressed={mapExpanded}
+            aria-label={mapExpanded ? "Show data panels" : "Expand map"}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {mapExpanded
+                ? <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" />
+                : <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />}
+            </svg>
+          </button>
+
+          {/* Map legend: bottom-right, always open. On a phone it sits behind a
+              button at the top, where the map's credits do not cover it. */}
+          <div className={`trk-legend${legendOpen ? " is-open" : ""}`}>
+            <button
+              type="button"
+              className="trk-legend-toggle"
+              onClick={() => setLegendOpen((v) => !v)}
+              aria-expanded={legendOpen}
+              aria-controls="trk-legend-body"
+            >
+              LEGEND
+            </button>
+            <div className="trk-legend-body" id="trk-legend-body">
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#ff3d3d", boxShadow: "0 0 6px rgba(255,61,61,0.6)", border: "1px solid #fff" }} />
               <span>ISS</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <svg width="20" height="6">
-                <line x1="0" y1="3" x2="20" y2="3" stroke="#00e5ff" strokeWidth="2.5" strokeOpacity="0.8" />
+                <line x1="0" y1="3" x2="20" y2="3" stroke="#ffd600" strokeWidth="2.5" strokeOpacity="0.9" />
               </svg>
               <span>Past track</span>
             </div>
@@ -1727,6 +1757,7 @@ export default function TrackPage() {
                 <span>Observer</span>
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>
