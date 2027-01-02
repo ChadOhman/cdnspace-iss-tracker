@@ -4,6 +4,7 @@
 
 import { describe, it, expect, jest } from "@jest/globals";
 import { classifyPassQuality, predictPasses } from "../pass-predictor";
+import { computePassDetail } from "../pass-detail";
 
 // Sample ISS TLE (epoch ~2024-04-09, used consistently with sgp4-propagator tests)
 const SAMPLE_TLE = {
@@ -107,6 +108,23 @@ describe("predictPasses", () => {
     const validQualities = ["bright", "good", "fair", "poor"];
     for (const pass of passes) {
       expect(validQualities).toContain(pass.quality);
+    }
+  });
+
+  it("says of each pass whether it can be seen, as its detail does", () => {
+    // From the element set's own epoch, so the two days hold every kind of pass.
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.UTC(2024, 3, 9, 12, 0));
+    try {
+      const passes = predictPasses(SAMPLE_TLE, MONTREAL_LAT, MONTREAL_LON, 48);
+      expect(passes.length).toBeGreaterThan(3);
+      for (const pass of passes) {
+        const detail = computePassDetail(SAMPLE_TLE, MONTREAL_LAT, MONTREAL_LON, pass.riseTime, pass.setTime, 10);
+        expect(pass.visibility).toBe(detail?.visibility);
+      }
+      // Not every listed pass can be seen, and the rating does not say which.
+      expect(new Set(passes.map((p) => p.visibility)).size).toBeGreaterThan(1);
+    } finally {
+      clock.mockRestore();
     }
   });
 

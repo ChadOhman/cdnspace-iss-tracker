@@ -13,6 +13,7 @@
  *      (elevation falls back below MIN_ELEVATION).
  *   4. Track the peak elevation and derive a visual magnitude estimate.
  *   5. Classify each pass with classifyPassQuality.
+ *   6. Work out whether the pass can be seen by eye (pass-detail.ts).
  */
 
 import {
@@ -24,7 +25,14 @@ import {
   degreesToRadians,
 } from "satellite.js";
 
-import type { PassPrediction, PassQuality } from "@/lib/types";
+import type { PassPrediction, PassQuality, PassVisibility } from "@/lib/types";
+import {
+  classifySky,
+  classifyVisibility,
+  computePassDetail,
+  isSunlit,
+  sunElevationAt,
+} from "./pass-detail";
 import type { TleData } from "./tle-poller";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -103,6 +111,16 @@ export function predictPasses(
   // for the set azimuth so we report where the pass actually dropped out, not
   // the (already-below-horizon) step that triggers the pass-end branch.
   let lastInPassAzimuth = 0;
+  // Whether any step of the pass found the station in sunlight.
+  let litInPass = false;
+
+  // Whether a pass can be seen by eye. The verdict is the detail window's own,
+  // worked out from the same rise and set times, so a pass never says one thing
+  // in the list and another when it is opened. Should the finer path fail, the
+  // verdict comes from this search's own 30 second steps.
+  const visibilityOf = (rise: number, set: number, peakTime: number, lit: boolean): PassVisibility =>
+    computePassDetail(tle, lat, lon, rise, set, minElevation)?.visibility ??
+    classifyVisibility(classifySky(sunElevationAt(lat, lon, peakTime)), lit);
 
   for (let t = now; t <= endTime; t += stepMs) {
     const date = new Date(t);
@@ -121,9 +139,11 @@ export function predictPasses(
 
     if (elevationDeg >= minElevation) {
       lastInPassAzimuth = azimuthDeg;
+      const lit = isSunlit(position, t);
       if (!inPass) {
         // Pass start
         inPass = true;
+        litInPass = lit;
         riseTime = t;
         riseAzimuth = azimuthDeg;
         maxElevationDeg = elevationDeg;
@@ -138,6 +158,7 @@ export function predictPasses(
         if (rangeSat < minRangeSat) {
           minRangeSat = rangeSat;
         }
+        litInPass ||= lit;
       }
     } else if (inPass) {
       // Pass end
@@ -158,6 +179,7 @@ export function predictPasses(
         setAzimuth,
         magnitude,
         quality,
+        visibility: visibilityOf(riseTime, setTime, maxTime, litInPass),
       });
 
       if (passes.length >= MAX_PASSES) break;
@@ -179,6 +201,7 @@ export function predictPasses(
       setAzimuth: lastInPassAzimuth,
       magnitude,
       quality,
+      visibility: visibilityOf(riseTime, endTime, maxTime, litInPass),
     });
   }
 

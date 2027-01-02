@@ -20,9 +20,12 @@ export default function Modal({
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      closeBtnRef.current?.focus();
-    }
+    if (!isOpen) return;
+    // Focus goes to the close button, and back to whatever opened the window
+    // when it closes, so a keyboard reader carries on from where they were.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeBtnRef.current?.focus();
+    return () => opener?.focus();
   }, [isOpen]);
 
   useEffect(() => {

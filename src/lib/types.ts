@@ -525,6 +525,18 @@ export interface TelemetryStatus {
 
 export type PassQuality = "bright" | "good" | "fair" | "poor";
 
+/** How dark the observer's sky is: the Sun more than 6° down, 0–6° down, or up. */
+export type PassSky = "dark" | "twilight" | "daylight";
+
+/**
+ * Whether a pass can be seen without a telescope.
+ *   visible  - dark sky and the station is sunlit for at least part of it
+ *   twilight - the station is sunlit, but the sky is not fully dark yet
+ *   daylight - the Sun is up where the observer is
+ *   shadow   - the station is in Earth's shadow for all of it
+ */
+export type PassVisibility = "visible" | "twilight" | "daylight" | "shadow";
+
 export interface PassPrediction {
   /** Rise time as Unix timestamp (ms) */
   riseTime: number;
@@ -540,8 +552,52 @@ export interface PassPrediction {
   setAzimuth: number;
   /** Estimated visual magnitude (lower = brighter) */
   magnitude: number;
-  /** Human-readable pass quality */
+  /**
+   * Human-readable pass quality, from peak elevation and estimated magnitude.
+   * It does not say whether the pass can be seen: `visibility` does.
+   */
   quality: PassQuality;
+  /** Whether the pass can be seen by eye: it takes a dark sky and a sunlit station. */
+  visibility: PassVisibility;
+}
+
+/** One moment of a pass, as seen from the observer. */
+export interface PassSample {
+  /** Unix timestamp (ms) */
+  t: number;
+  /** Azimuth in degrees (0–360, clockwise from north) */
+  az: number;
+  /** Elevation above the horizon in degrees */
+  el: number;
+  /** Distance from the observer in km */
+  rangeKm: number;
+  /** True while the station is in sunlight. In Earth's shadow it reflects nothing. */
+  sunlit: boolean;
+}
+
+/** One pass in full: its path across the sky, and what lights it. */
+export interface PassDetail {
+  /** The path from horizon to horizon, one sample every `stepSeconds`. */
+  samples: PassSample[];
+  stepSeconds: number;
+  /** The elevation a pass must reach to be listed, in degrees. */
+  minElevation: number;
+  /** First sample at or above `minElevation`. */
+  start: PassSample;
+  /** The highest sample. */
+  peak: PassSample;
+  /** Last sample at or above `minElevation`. */
+  end: PassSample;
+  /** Where the station goes into Earth's shadow during the pass, if it does. */
+  shadowEntry: PassSample | null;
+  /** Where the station comes out of Earth's shadow during the pass, if it does. */
+  shadowExit: PassSample | null;
+  /** The Sun's elevation at the observer at the peak, in degrees. */
+  sunElevation: number;
+  sky: PassSky;
+  visibility: PassVisibility;
+  /** Epoch of the orbital elements the pass was computed from, Unix ms. */
+  tleEpoch: number;
 }
 
 // ─── SSE & Playback ──────────────────────────────────────────────────────────

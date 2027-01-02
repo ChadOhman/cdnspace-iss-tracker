@@ -7,7 +7,9 @@ import { useBuildCheck } from "@/hooks/useBuildCheck";
 import { useLocale } from "@/context/LocaleContext";
 import { useUnits } from "@/context/UnitsContext";
 import type { PassPrediction } from "@/lib/types";
-import { passesUrl, readStoredMinElev } from "@/lib/pass-settings";
+import { DEFAULT_MIN_ELEV, passesUrl, readStoredMinElev, type MinElev } from "@/lib/pass-settings";
+import { formatAzimuth, visibilityLine, visibilityWords } from "@/lib/pass-format";
+import PassDetailModal from "@/components/modals/PassDetailModal";
 import {
   DEFAULT_ALT_UNIT,
   altitudeText,
@@ -69,13 +71,6 @@ function formatLatLon(lat: number, lon: number): { latStr: string; lonStr: strin
   const latStr = `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? "N" : "S"}`;
   const lonStr = `${Math.abs(lon).toFixed(4)}° ${lon >= 0 ? "E" : "W"}`;
   return { latStr, lonStr };
-}
-
-function formatAzimuth(deg: number): string {
-  const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-                "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-  const idx = Math.round(deg / 22.5) % 16;
-  return `${Math.round(deg)}° ${dirs[idx]}`;
 }
 
 function formatPassTime(ts: number): string {
@@ -452,6 +447,9 @@ export default function TrackPage() {
   const [passes, setPasses] = useState<PassPrediction[] | null>(null);
   const [passesLoading, setPassesLoading] = useState(false);
   const [passesError, setPassesError] = useState<string | null>(null);
+  // The setting the list on screen was made with, and the pass opened from it.
+  const [passesMinElev, setPassesMinElev] = useState<MinElev>(DEFAULT_MIN_ELEV);
+  const [openPass, setOpenPass] = useState<PassPrediction | null>(null);
   const lastObsKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -460,7 +458,8 @@ export default function TrackPage() {
     // (set on the dashboard's Pass Predictions panel). passesUrl rounds the
     // place, so the exact position stays in this browser, where the pointing
     // maths uses it. A move too small to change the address asks for nothing.
-    const url = passesUrl(observer.lat, observer.lon, readStoredMinElev());
+    const minElev = readStoredMinElev();
+    const url = passesUrl(observer.lat, observer.lon, minElev);
     if (url === lastObsKeyRef.current) return;
     lastObsKeyRef.current = url;
 
@@ -471,7 +470,11 @@ export default function TrackPage() {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<PassPrediction[]>;
       })
-      .then((data) => { setPasses(data.slice(0, 5)); setPassesLoading(false); })
+      .then((data) => {
+        setPasses(data.slice(0, 5));
+        setPassesMinElev(minElev);
+        setPassesLoading(false);
+      })
       .catch((e: Error) => { setPassesError(e.message); setPassesLoading(false); });
   }, [observer]);
 
@@ -1629,16 +1632,24 @@ export default function TrackPage() {
                 <span className="trk-sm" style={{ fontSize: 9, color: "var(--color-accent-red)" }}>Error: {passesError}</span>
               ) : passes && passes.length > 0 ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {passes.map((p, i) => {
+                  {passes.map((p) => {
                     const isBright = p.magnitude < -2;
+                    // A server from before the list gave the answer sends none.
+                    const words = p.visibility ? visibilityWords(p.visibility) : null;
+                    const seen = words?.seen ?? null;
                     return (
-                      <div key={i} style={{
-                        background: isBright ? "rgba(255,214,0,0.06)" : "rgba(255,255,255,0.02)",
-                        border: `1px solid ${isBright ? "rgba(255,214,0,0.25)" : "var(--color-border-subtle)"}`,
-                        borderRadius: 4,
-                        padding: "6px 8px",
-                      }}>
-                        <div style={{
+                      <button
+                        key={p.riseTime}
+                        type="button"
+                        className={`trk-pass${isBright ? " is-bright" : ""}`}
+                        onClick={() => setOpenPass(p)}
+                        aria-haspopup="dialog"
+                        aria-label={
+                          `Pass at ${formatPassTime(p.riseTime)}, max ${p.maxElevation.toFixed(0)} degrees` +
+                          `${words ? `, ${words.headline.toLowerCase()}${words.reason ? ` (${words.reason})` : ""}` : ""}. Show details.`
+                        }
+                      >
+                        <span style={{
                           display: "flex", justifyContent: "space-between",
                           alignItems: "center", marginBottom: 3,
                         }}>
@@ -1662,16 +1673,26 @@ export default function TrackPage() {
                           }}>
                             {p.quality.toUpperCase()}
                           </span>
-                        </div>
-                        <div className="trk-sm" style={{ display: "flex", gap: 12, fontSize: 9, color: "var(--color-text-muted)" }}>
+                        </span>
+                        {seen && (
+                          <span className={`trk-sm trk-pass-seen is-${seen}`} style={{ fontSize: 9 }}>
+                            <span className="trk-pass-seen-dot" aria-hidden="true" />
+                            {visibilityLine(p.visibility).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="trk-sm" style={{ display: "flex", gap: 12, fontSize: 9, color: "var(--color-text-muted)" }}>
                           <span>MAX <span style={{ color: "var(--color-text-primary)" }}>{p.maxElevation.toFixed(0)}°</span></span>
                           <span>DUR <span style={{ color: "var(--color-text-primary)" }}>{formatDuration(p.riseTime, p.setTime)}</span></span>
                           <span>MAG <span style={{ color: "var(--color-text-primary)" }}>{p.magnitude.toFixed(1)}</span></span>
-                        </div>
-                        <div className="trk-sm" style={{ fontSize: 8, color: "var(--color-text-muted)", marginTop: 2 }}>
-                          Rise {formatAzimuth(p.riseAzimuth)} → Set {formatAzimuth(p.setAzimuth)}
-                        </div>
-                      </div>
+                        </span>
+                        <span className="trk-sm" style={{
+                          display: "flex", justifyContent: "space-between", gap: 8,
+                          fontSize: 8, color: "var(--color-text-muted)", marginTop: 2,
+                        }}>
+                          <span>Rise {formatAzimuth(p.riseAzimuth)} → Set {formatAzimuth(p.setAzimuth)}</span>
+                          <span className="trk-pass-more" aria-hidden="true">DETAILS ›</span>
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
@@ -1787,6 +1808,13 @@ export default function TrackPage() {
         }
         .tdrs-label::before { display: none !important; }
       `}</style>
+
+      <PassDetailModal
+        pass={openPass}
+        observer={observer}
+        minElev={passesMinElev}
+        onClose={() => setOpenPass(null)}
+      />
     </div>
   );
 }
