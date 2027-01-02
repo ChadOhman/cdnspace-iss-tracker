@@ -1,0 +1,366 @@
+/* ─────────────────────────────────────────
+   /track: the ground track page
+
+   The layout is here, so that it can change with the screen. The colours
+   and the desktop sizes of the small parts (text, buttons, boxes) are still
+   inline in page.tsx. The phone rules at the end resize those by class, with
+   !important to win over the inline styles, as globals.css does for the
+   dashboard.
+
+   This sheet stays loaded after a visit to /track, so every name in it
+   starts with "trk-".
+   ───────────────────────────────────────── */
+
+.trk-page {
+  width: 100%;
+  height: 100vh;
+  /* The part of a phone's screen that its address bar leaves free. */
+  height: 100dvh;
+  background: var(--color-bg-primary);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--font-jetbrains-mono), monospace;
+  /* Two quick taps on a button do not zoom the page. Pinching still does. */
+  touch-action: manipulation;
+}
+
+/* ── Header ── */
+.trk-header {
+  height: 48px;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.6);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.2);
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 16px;
+  z-index: 1000;
+}
+
+.trk-back {
+  color: var(--color-accent-cyan);
+  text-decoration: none;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.trk-title {
+  color: var(--color-accent-cyan);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.trk-stats {
+  display: flex;
+  gap: 14px;
+  font-size: 10px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.trk-status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trk-status-label {
+  color: var(--color-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* ── Body: cards on the left, map on the right ── */
+.trk-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 40% 60%;
+  overflow: hidden;
+}
+
+.trk-cards {
+  overflow-y: auto;
+  padding: 10px 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--color-border-accent);
+}
+
+.trk-map {
+  position: relative;
+  overflow: hidden;
+}
+
+.trk-map-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+/* A text box is as wide as twenty characters unless told otherwise, which
+   pushed the row of boxes out of a narrow card. */
+.trk-input {
+  min-width: 0;
+}
+
+/* ── Map legend ── */
+.trk-legend {
+  position: absolute;
+  bottom: 24px;
+  right: 16px;
+  z-index: 900;
+  pointer-events: none;
+}
+
+.trk-legend-body {
+  background: rgba(13, 17, 23, 0.85);
+  border: 1px solid rgba(0, 229, 255, 0.15);
+  border-radius: 4px;
+  padding: 7px 10px;
+  backdrop-filter: blur(4px);
+  font-size: 9px;
+  color: var(--color-text-muted);
+  font-family: var(--font-jetbrains-mono), monospace;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The two map buttons are for phones. */
+.trk-legend-toggle,
+.trk-map-expand {
+  display: none;
+}
+
+/* ─────────────────────────────────────────
+   Phone: the map above, the cards below
+
+   The page still does not scroll: the map keeps its place at the top and the
+   cards scroll under it. A page that scrolled would trap the finger on the
+   map, which takes a drag for itself.
+   ───────────────────────────────────────── */
+@media (max-width: 768px) {
+  .trk-header {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding: 6px 12px;
+    gap: 6px 10px;
+  }
+
+  /* The arrow alone: the French label and title do not fit on one line. */
+  .trk-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 15px;
+  }
+
+  .trk-back-label {
+    display: none;
+  }
+
+  .trk-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .trk-status-label {
+    font-size: 11px;
+  }
+
+  /* The live figures get a line of their own under the title. */
+  .trk-stats {
+    order: 3;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
+    font-size: 12px;
+  }
+
+  .trk-body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .trk-map {
+    order: -1;
+    flex: none;
+    height: 42vh;
+    height: clamp(200px, 42dvh, 440px);
+    border-bottom: 1px solid var(--color-border-accent);
+  }
+
+  .trk-cards {
+    flex: 1;
+    min-height: 0;
+    border-right: none;
+    /* Room at the end to scroll the last card clear of the support prompt. */
+    padding: 10px 10px 84px;
+    overscroll-behavior: contain;
+  }
+
+  /* Expanded: the map takes the cards' room too. */
+  .is-map-expanded .trk-map {
+    flex: 1;
+    height: auto;
+    border-bottom: none;
+  }
+
+  .is-map-expanded .trk-cards {
+    display: none;
+  }
+
+  .trk-legend-toggle,
+  .trk-map-expand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    background: rgba(13, 17, 23, 0.9);
+    border: 1px solid rgba(0, 229, 255, 0.3);
+    border-radius: 4px;
+    color: var(--color-accent-cyan);
+    font-family: var(--font-jetbrains-mono), monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+  }
+
+  .trk-map-expand {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 900;
+    width: 40px;
+    padding: 0;
+  }
+
+  .trk-legend-toggle {
+    padding: 0 12px;
+  }
+
+  /* The legend moves to the top, beside the expand button, and opens on a
+     tap. At the bottom it sat under the map's credits. */
+  .trk-legend {
+    top: 10px;
+    right: 58px;
+    bottom: auto;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .trk-legend-body {
+    display: none;
+    padding: 9px 12px;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .trk-legend.is-open .trk-legend-body {
+    display: flex;
+  }
+
+  /* The imagery's credits ran to four lines over a phone's map. One line,
+     and a tap shows the rest (see page.tsx). */
+  .trk-map .leaflet-control-attribution {
+    max-width: 240px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  .trk-map .leaflet-control-attribution.is-open {
+    white-space: normal;
+  }
+}
+
+/* A phone on its side is too short for a map above the cards: side by side
+   again, as on a desktop. */
+@media (max-width: 768px) and (orientation: landscape) and (max-height: 500px) {
+  .trk-body {
+    flex-direction: row;
+  }
+
+  .trk-cards {
+    flex: none;
+    width: 45%;
+    border-right: 1px solid var(--color-border-accent);
+  }
+
+  .trk-map {
+    order: 0;
+    flex: 1;
+    height: auto;
+    border-bottom: none;
+  }
+}
+
+/* ─────────────────────────────────────────
+   Phones and other touch screens: text that can be read and buttons that
+   can be hit. These win over the inline sizes in page.tsx.
+   ───────────────────────────────────────── */
+@media (max-width: 768px), (pointer: coarse) {
+  .trk-card-title {
+    font-size: 11px !important;
+  }
+
+  .trk-sm {
+    font-size: 12px !important;
+  }
+
+  .trk-md {
+    font-size: 13px !important;
+  }
+
+  .trk-row {
+    margin-bottom: 7px !important;
+  }
+
+  .trk-btn {
+    min-height: 44px;
+    padding: 8px 12px !important;
+    font-size: 13px !important;
+  }
+
+  .trk-unit-btn {
+    min-width: 44px;
+  }
+
+  /* 16px: under that, an iPhone zooms the page in when a box is tapped. */
+  .trk-input {
+    min-height: 44px;
+    padding: 8px 10px !important;
+    font-size: 16px !important;
+  }
+
+  .trk-input::placeholder {
+    font-size: 11px;
+  }
+
+  /* The four telescope buttons, two by two, so that no label breaks. */
+  .trk-actions .trk-btn {
+    flex: 1 1 40% !important;
+    white-space: nowrap;
+  }
+}
