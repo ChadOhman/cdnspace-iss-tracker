@@ -251,6 +251,7 @@ describe("TypeScript type definitions compile correctly", () => {
         setAzimuth: 90.2,
         magnitude: -3.5,
         quality: "bright",
+        visibility: "visible",
       };
       expect(pass.maxElevation).toBe(78.3);
       expect(pass.quality).toBe("bright");

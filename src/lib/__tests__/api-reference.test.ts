@@ -9,12 +9,15 @@ import {
   API_ENDPOINTS,
   NOT_ON_THE_PAGE,
   ORBITAL_FIELDS,
+  PASS_DETAIL_FIELDS,
   PASS_FIELDS,
+  PASS_SAMPLE_FIELDS,
   shape,
 } from "../api-reference";
 import { HISTORY_METRICS } from "../history-metrics";
 import { propagateFromTle } from "../pollers/sgp4-propagator";
 import { predictPasses } from "../pollers/pass-predictor";
+import { computePassDetail } from "../pollers/pass-detail";
 
 const SAMPLE_TLE = {
   line1: "1 25544U 98067A   24100.50000000  .00016717  00000-0  10270-3 0  9009",
@@ -101,6 +104,16 @@ describe("the API reference", () => {
     now.mockRestore();
     expect(passes.length).toBeGreaterThan(0);
     expect(PASS_FIELDS.map(([name]) => name).sort()).toEqual(Object.keys(passes[0]).sort());
+  });
+
+  it("gives /api/passes/detail the fields the pass detail returns", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(NEAR_EPOCH);
+    const [pass] = predictPasses(SAMPLE_TLE as never, 45.5, -73.6, 48, 10);
+    now.mockRestore();
+    const detail = computePassDetail(SAMPLE_TLE as never, 45.5, -73.6, pass.riseTime, pass.setTime, 10);
+    expect(detail).not.toBeNull();
+    expect(PASS_DETAIL_FIELDS.map(([name]) => name).sort()).toEqual(Object.keys(detail ?? {}).sort());
+    expect(PASS_SAMPLE_FIELDS.map(([name]) => name).sort()).toEqual(Object.keys(detail?.peak ?? {}).sort());
   });
 
   it("names every history series, and the limits the route applies", () => {

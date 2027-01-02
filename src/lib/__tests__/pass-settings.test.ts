@@ -9,6 +9,7 @@ import {
   DEFAULT_MIN_ELEV,
   PASS_COORD_DECIMALS,
   parseMinElev,
+  passDetailUrl,
   passesUrl,
   readStoredMinElev,
   roundPassCoord,
@@ -86,5 +87,24 @@ describe("passesUrl", () => {
     };
     walk(src);
     expect(writers).toEqual(["lib/pass-settings.ts"]);
+  });
+});
+
+describe("passDetailUrl", () => {
+  const pass = { riseTime: 1798854300000, setTime: 1798854540000 };
+
+  it("names the pass by the place and its rise and set times", () => {
+    expect(passDetailUrl(53.6, -113.52, pass, 10)).toBe(
+      "/api/passes/detail?lat=53.6&lon=-113.52&rise=1798854300000&set=1798854540000&minElev=10"
+    );
+    expect(passDetailUrl(53.6, -113.52, pass)).toBe(
+      "/api/passes/detail?lat=53.6&lon=-113.52&rise=1798854300000&set=1798854540000"
+    );
+  });
+
+  it("never sends an exact position", () => {
+    expect(passDetailUrl(53.546123456789, -113.493812345678, pass)).toBe(
+      "/api/passes/detail?lat=53.55&lon=-113.49&rise=1798854300000&set=1798854540000"
+    );
   });
 });

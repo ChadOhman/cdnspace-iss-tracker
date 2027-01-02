@@ -71,3 +71,19 @@ export function passesUrl(lat: string | number, lon: string | number, minElev?: 
   const base = `/api/passes?lat=${roundPassCoord(lat)}&lon=${roundPassCoord(lon)}`;
   return minElev === null || minElev === undefined ? base : `${base}&minElev=${minElev}`;
 }
+
+/**
+ * The address that gives one pass in full. The pass is named by the place,
+ * rounded as above, and by its rise and set times from the list.
+ */
+export function passDetailUrl(
+  lat: string | number,
+  lon: string | number,
+  pass: { riseTime: number; setTime: number },
+  minElev?: number | null
+): string {
+  const base =
+    `/api/passes/detail?lat=${roundPassCoord(lat)}&lon=${roundPassCoord(lon)}` +
+    `&rise=${Math.round(pass.riseTime)}&set=${Math.round(pass.setTime)}`;
+  return minElev === null || minElev === undefined ? base : `${base}&minElev=${minElev}`;
+}

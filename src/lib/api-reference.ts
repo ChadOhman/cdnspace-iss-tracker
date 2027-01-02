@@ -73,7 +73,31 @@ export const PASS_FIELDS: readonly ApiField[] = [
   ["setTime", "number", "Unix ms"],
   ["setAzimuth", "number", "degrees, 0 to 360"],
   ["magnitude", "number", "estimated brightness; lower is brighter"],
-  ["quality", "string", '"bright" | "good" | "fair" | "poor"'],
+  ["quality", "string", '"bright" | "good" | "fair" | "poor"; from elevation and magnitude'],
+  ["visibility", "string", '"visible" | "twilight" | "daylight" | "shadow"'],
+];
+
+export const PASS_SAMPLE_FIELDS: readonly ApiField[] = [
+  ["t", "number", "Unix ms"],
+  ["az", "number", "degrees, 0 to 360, clockwise from north"],
+  ["el", "number", "degrees above the horizon"],
+  ["rangeKm", "number", "km from the place"],
+  ["sunlit", "boolean", "false while the station is in Earth's shadow"],
+];
+
+export const PASS_DETAIL_FIELDS: readonly ApiField[] = [
+  ["samples", "Sample[]", "the path from horizon to horizon"],
+  ["stepSeconds", "number", "seconds between samples"],
+  ["minElevation", "number", "degrees, as asked for"],
+  ["start", "Sample", "first sample at or above minElev"],
+  ["peak", "Sample", "the highest sample"],
+  ["end", "Sample", "last sample at or above minElev"],
+  ["shadowEntry", "Sample | null", "where the station goes into Earth's shadow"],
+  ["shadowExit", "Sample | null", "where it comes out of it"],
+  ["sunElevation", "number", "degrees; the Sun over the place at the peak"],
+  ["sky", "string", '"dark" | "twilight" | "daylight"'],
+  ["visibility", "string", '"visible" | "twilight" | "daylight" | "shadow"'],
+  ["tleEpoch", "number", "Unix ms of the orbit elements used"],
 ];
 
 export const SOLAR_FIELDS: readonly ApiField[] = [
@@ -120,7 +144,7 @@ export const API_ENDPOINTS: readonly ApiEndpoint[] = [
     method: "GET",
     path: "/api/passes",
     description:
-      "Passes of the station over a place in the next 48 hours, soonest first, 20 at most. A pass is listed when the station climbs above minElev. Times are worked out in 30 second steps.",
+      "Passes of the station over a place in the next 48 hours, soonest first, 20 at most. A pass is listed when the station climbs above minElev, whether or not it can be seen. visibility says if it can: visible takes a dark sky (the Sun at least 6 degrees down at the place) and a station in sunlight; twilight means the Sun is less than 6 degrees down; daylight means the Sun is up; shadow means the station is in Earth's shadow all the time it is above minElev. quality and magnitude do not take this into account. Times are worked out in 30 second steps.",
     params: [
       { name: "lat", where: "query", type: "number", required: true, description: "Latitude in degrees, -90 to 90" },
       { name: "lon", where: "query", type: "number", required: true, description: "Longitude in degrees, -180 to 180" },
@@ -137,6 +161,38 @@ export const API_ENDPOINTS: readonly ApiEndpoint[] = [
       "400: lat or lon is missing, not a number, or out of range",
       "503: no orbit elements have been loaded yet",
       "500: the passes could not be computed",
+    ],
+  },
+  {
+    method: "GET",
+    path: "/api/passes/detail",
+    description:
+      "One pass in full: the station's path across the sky from horizon to horizon in 5 second steps, and whether it can be seen by eye, worked out as for visibility in /api/passes. Name the pass by the place and by its riseTime and setTime from /api/passes.",
+    params: [
+      { name: "lat", where: "query", type: "number", required: true, description: "Latitude in degrees, -90 to 90" },
+      { name: "lon", where: "query", type: "number", required: true, description: "Longitude in degrees, -180 to 180" },
+      { name: "rise", where: "query", type: "number", required: true, description: "riseTime of the pass, Unix ms" },
+      {
+        name: "set",
+        where: "query",
+        type: "number",
+        required: true,
+        description: "setTime of the pass, Unix ms. No more than 30 minutes after rise.",
+      },
+      {
+        name: "minElev",
+        where: "query",
+        type: "number",
+        required: false,
+        description: "The minElev the pass was listed with. Default 10. Held to 0 to 45.",
+      },
+    ],
+    response: `${shape(PASS_DETAIL_FIELDS)}\n\nSample = ${shape(PASS_SAMPLE_FIELDS)}`,
+    errors: [
+      "400: lat, lon, rise or set is missing, not a number, or out of range",
+      "404: the station does not come above the horizon in that window",
+      "503: no orbit elements have been loaded yet",
+      "500: the pass could not be computed",
     ],
   },
   {

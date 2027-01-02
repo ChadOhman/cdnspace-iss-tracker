@@ -111,6 +111,74 @@
   min-width: 0;
 }
 
+/* ── A pass in the list: a button that opens its details ── */
+.trk-pass {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  padding: 6px 8px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.trk-pass.is-bright {
+  background: rgba(255, 214, 0, 0.06);
+  border-color: rgba(255, 214, 0, 0.25);
+}
+
+.trk-pass:hover,
+.trk-pass:focus-visible {
+  background: rgba(0, 229, 255, 0.06);
+  border-color: rgba(0, 229, 255, 0.45);
+}
+
+.trk-pass:focus-visible {
+  outline: 1px solid var(--color-accent-cyan);
+  outline-offset: 1px;
+}
+
+/* Whether the pass can be seen: a filled dot for yes or maybe, a ring for no. */
+.trk-pass-seen {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+}
+
+.trk-pass-seen.is-yes {
+  color: var(--color-accent-green);
+}
+
+.trk-pass-seen.is-maybe {
+  color: var(--color-accent-yellow);
+}
+
+.trk-pass-seen-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  background: currentColor;
+}
+
+.trk-pass-seen.is-no .trk-pass-seen-dot {
+  background: transparent;
+}
+
+.trk-pass-more {
+  color: var(--color-accent-cyan);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
 /* ── Map legend ── */
 .trk-legend {
   position: absolute;
